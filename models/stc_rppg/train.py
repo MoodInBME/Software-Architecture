@@ -87,6 +87,15 @@ def check_no_legacy_band_keys(cfg):
         )
 
 
+def muat_checkpoint(path, device):
+    """Muat checkpoint pelatihan tanpa menjalankan kode pickle (ISU-106).
+
+    Checkpoint repo ini hanya berisi tensor, state optimizer, dan config YAML, jadi
+    weights_only=True cukup. Berkas yang memuat objek lain ditolak dengan UnpicklingError.
+    """
+    return torch.load(path, map_location=device, weights_only=True)
+
+
 def load_config(path):
     with open(path, "r") as f:
         cfg = yaml.safe_load(f)
@@ -431,7 +440,7 @@ def main():
 
         if resume_path and os.path.exists(resume_path):
             print(f"Melanjutkan dari checkpoint: {resume_path}")
-            checkpoint = torch.load(resume_path, map_location=device, weights_only=False)
+            checkpoint = muat_checkpoint(resume_path, device)
             model.load_state_dict(checkpoint["model_state"])
             if "optimizer_state" in checkpoint and checkpoint["optimizer_state"] is not None:
                 optimizer.load_state_dict(checkpoint["optimizer_state"])

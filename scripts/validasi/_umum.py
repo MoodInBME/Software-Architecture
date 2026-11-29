@@ -49,5 +49,53 @@ def info_lingkungan() -> dict:
     return d
 
 
+KUNCI_JALUR = ("ubfc_rppg", "ubfc_phys", "w300", "afew_va", "runs", "models")
+
+
+def baca_jalur(berkas: Path | None = None) -> dict[str, Path]:
+    """Lokasi data dari config/paths.local.yaml. Galat berisi langkah perbaikan bila belum ada."""
+    import yaml
+
+    berkas = Path(berkas) if berkas else REPO / "config" / "paths.local.yaml"
+    if not berkas.exists():
+        raise SystemExit(
+            f"{berkas} belum ada. Salin config/paths.example.yaml ke config/paths.local.yaml, "
+            "lalu isi lokasi data di komputer ini."
+        )
+    isi = yaml.safe_load(berkas.read_text(encoding="utf-8")) or {}
+    tak_dikenal = sorted(set(isi) - set(KUNCI_JALUR))
+    if tak_dikenal:
+        raise SystemExit(f"{berkas}: kunci {tak_dikenal} tidak dikenal. Pilihan: {list(KUNCI_JALUR)}.")
+    return {k: Path(v) for k, v in isi.items() if v}
+
+
+def jalur(kunci: str, berkas: Path | None = None) -> Path:
+    """Satu lokasi data, mis. jalur("afew_va"). Galat bila kunci tidak diisi."""
+    if kunci not in KUNCI_JALUR:
+        raise KeyError(f"Kunci jalur {kunci!r} tidak dikenal. Pilihan: {list(KUNCI_JALUR)}")
+    isi = baca_jalur(berkas)
+    if kunci not in isi:
+        raise SystemExit(f"Kunci {kunci!r} belum diisi di config/paths.local.yaml.")
+    return isi[kunci]
+
+
+def bawaan(kunci: str, *bagian: str) -> str | None:
+    """Nilai bawaan argparse dari paths.local.yaml; None bila berkas atau kunci belum ada.
+
+    Dipakai agar argumen eksplisit tetap menang dan skrip tetap jalan tanpa paths.local.yaml.
+    """
+    try:
+        return str(jalur(kunci).joinpath(*bagian))
+    except SystemExit:
+        return None
+
+
+def periksa_isi(args, *nama: str) -> None:
+    """Berhenti dengan pesan bila argumen path masih kosong setelah bawaan dari paths.local.yaml."""
+    kosong = ["--" + n.replace("_", "-") for n in nama if not getattr(args, n)]
+    if kosong:
+        raise SystemExit(f"Isi {', '.join(kosong)} atau lengkapi config/paths.local.yaml.")
+
+
 def tulis_json(path: Path, obj) -> None:
     path.write_text(json.dumps(obj, indent=1, ensure_ascii=False), encoding="utf-8")

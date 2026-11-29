@@ -39,7 +39,7 @@ from pathlib import Path
 
 import numpy as np
 
-from scripts.validasi._umum import info_lingkungan, pastikan_di_luar_repo, tulis_json
+from scripts.validasi._umum import bawaan, info_lingkungan, pastikan_di_luar_repo, periksa_isi, tulis_json
 
 AMBANG = 0.08
 IOU_MIN = 0.3
@@ -264,14 +264,17 @@ def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("--root", required=True)
-    ap.add_argument("--keluaran", required=True)
+    ap.add_argument("--root", default=bawaan("w300"))
+    ap.add_argument("--keluaran", default=bawaan("runs", "v1"))
     ap.add_argument("--openface-dir")
     ap.add_argument(
-        "--dlib-model", help="shape_predictor_68_face_landmarks.dat (opsional)"
+        "--dlib-model",
+        default=bawaan("models", "shape_predictor_68_face_landmarks.dat"),
+        help="shape_predictor_68_face_landmarks.dat (opsional)",
     )
     ap.add_argument(
         "--yunet-model",
+        default=bawaan("models", "face_detection_yunet_2023mar.onnx"),
         help="face_detection_yunet_2023mar.onnx (opsional, butuh --dlib-model)",
     )
     ap.add_argument(
@@ -282,6 +285,7 @@ def main():
         "--maks", type=int, default=0, help="batasi jumlah gambar (0 = semua)"
     )
     args = ap.parse_args()
+    periksa_isi(args, "root", "keluaran")
 
     import cv2
 

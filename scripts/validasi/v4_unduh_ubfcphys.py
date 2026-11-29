@@ -43,7 +43,7 @@ from data.loaders.ubfc_phys import (
     pilih_seimbang,
     subjek_lengkap,
 )
-from scripts.validasi._umum import info_lingkungan, pastikan_di_luar_repo, tulis_json
+from scripts.validasi._umum import bawaan, info_lingkungan, pastikan_di_luar_repo, periksa_isi, tulis_json
 
 N_SUBJEK = 56
 
@@ -186,7 +186,7 @@ def main():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("tahap", choices=("sinyal", "pilih", "video"))
-    ap.add_argument("--akar", required=True, help="folder kerja di luar repo")
+    ap.add_argument("--akar", default=bawaan("runs", "ubfc_phys"), help="folder kerja di luar repo")
     ap.add_argument("--templat-url")
     ap.add_argument("--daftar-url")
     ap.add_argument("--sumber-lokal")
@@ -194,6 +194,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--hapus-sumber", action="store_true")
     args = ap.parse_args()
+    periksa_isi(args, "akar")
     akar = pastikan_di_luar_repo(args.akar)
     if args.tahap == "pilih":
         tahap_pilih(akar, args.n_per_kelompok, args.seed)

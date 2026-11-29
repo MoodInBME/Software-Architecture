@@ -116,3 +116,12 @@ kaggle.json
 _rekaman*/
 *.edf
 *.bdf
+
+# Lokasi data per komputer (contoh: config/paths.example.yaml).
+config/paths.local.yaml
+
+# ml-pipeline: catatan gerbang dan statistik data tetap lokal.
+ml_pipeline/PIPELINE.md
+ml_pipeline/data_profile.json
+ml_pipeline/figures/
+ml_pipeline/.guard_state.json

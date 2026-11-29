@@ -1,0 +1,22 @@
+# Jalur stres (HRV). Kode kartu keputusan: KK-HRV dan KK-JENDELA menunggu bimbingan.
+hrv:
+  # KK-HRV, menunggu konfirmasi: LF, HF, LF/HF menggantikan StdHR dan SD2.
+  fitur: [mean_nn, sdnn, rmssd, mean_hr, lf, hf, lf_hf]
+  # KK-JENDELA: semua panjang dihitung, belum dipilih. Fitur frekuensi hanya untuk jendela >= min_lf_s.
+  jendela_s: [60, 90, 120]
+  # 120 s mengikuti Shaffer dan Ginsberg 2017; 90 s boleh dengan catatan (Baek 2015).
+  min_lf_s: 120
+  fs_puncak: 256 # Hz, interpolasi kubik sebelum deteksi puncak; null = laju asli
+  metode_frekuensi: welch # welch | lombscargle
+  ibi_min_ms: 333
+  ibi_maks_ms: 1500
+  ambang_lokal: 0.20
+  min_ibi_valid: 0.8
+
+baseline:
+  # Baseline per subjek dari detik awal sesi istirahat; jendela uji tidak tumpang tindih dengannya.
+  durasi_s: 90
+
+fase_ukur:
+  # Hitung mundur pengukuran di cermin. Ikut KK-JENDELA; nilai ini hanya bawaan demo.
+  durasi_s: 60

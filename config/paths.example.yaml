@@ -1,0 +1,9 @@
+# Lokasi data lokal untuk skrip validasi.
+# Salin ke config/paths.local.yaml (diabaikan git) lalu sesuaikan. Di Jetson pakai path Linux.
+# Data tetap di tempatnya; skrip membaca langsung dari folder ini tanpa menyalin.
+ubfc_rppg: D:/UBFC-rPPG/DATASET_2
+ubfc_phys: D:/UBFC-Phys
+w300: D:/300w/data/300w/300w
+afew_va: D:/AFEW-VA
+runs: D:/moodin_runs
+models: D:/models

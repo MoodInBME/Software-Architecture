@@ -30,7 +30,7 @@ from pathlib import Path
 
 import numpy as np
 
-from scripts.validasi._umum import info_lingkungan, pastikan_di_luar_repo, tulis_json
+from scripts.validasi._umum import bawaan, info_lingkungan, pastikan_di_luar_repo, periksa_isi, tulis_json
 
 LEBAR, TINGGI = 640, 480
 MATA_LUAR = (36, 45)
@@ -111,6 +111,31 @@ def _perangkat() -> str:
             + tegra.read_text(encoding="utf-8", errors="replace").splitlines()[0][:80]
         )
     return platform.processor() or platform.machine()
+
+
+def versi_pustaka() -> dict:
+    """Versi JetPack (bila Jetson), OpenCV beserta dukungan CUDA dan GStreamer, dan dlib."""
+    import subprocess
+
+    import cv2
+    import dlib
+
+    info = cv2.getBuildInformation()
+
+    def baris(kunci):
+        return next((b.split(":", 1)[1].strip() for b in info.splitlines() if b.strip().startswith(kunci)), None)
+
+    out = {"opencv": cv2.__version__, "opencv_gstreamer": baris("GStreamer"),
+           "opencv_cuda": baris("NVIDIA CUDA"), "dlib": getattr(dlib, "__version__", None),
+           "dlib_cuda": bool(getattr(dlib, "DLIB_USE_CUDA", False)), "jetpack": None}
+    if Path("/etc/nv_tegra_release").exists():
+        try:
+            r = subprocess.run(["dpkg-query", "-W", "-f=${Version}", "nvidia-jetpack"],
+                               capture_output=True, text=True, check=False)
+            out["jetpack"] = r.stdout.strip() or None
+        except OSError:
+            out["jetpack"] = None
+    return out
 
 
 class Jalur:
@@ -239,9 +264,9 @@ def main():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("--video", required=True, help="berkas video atau indeks kamera")
-    ap.add_argument("--keluaran", required=True)
-    ap.add_argument("--dlib-model", required=True)
-    ap.add_argument("--yunet-model")
+    ap.add_argument("--keluaran", default=bawaan("runs", "waktu_landmark"))
+    ap.add_argument("--dlib-model", default=bawaan("models", "shape_predictor_68_face_landmarks.dat"))
+    ap.add_argument("--yunet-model", default=bawaan("models", "face_detection_yunet_2023mar.onnx"))
     ap.add_argument("--kalibrasi")
     ap.add_argument("--frame", type=int, default=300)
     ap.add_argument(
@@ -250,6 +275,7 @@ def main():
     ap.add_argument("--hog-upsample", type=int, default=0)
     ap.add_argument("--mode", nargs="+", default=["hog", "yunet_dlib", "lacak"])
     args = ap.parse_args()
+    periksa_isi(args, "keluaran", "dlib_model")
 
     folder = pastikan_di_luar_repo(args.keluaran)
     kal = None
@@ -263,6 +289,7 @@ def main():
     lap = {
         "lingkungan": info_lingkungan(),
         "perangkat": _perangkat(),
+        "versi": versi_pustaka(),
         "resolusi": [LEBAR, TINGGI],
         "hog_upsample": args.hog_upsample,
         "kalibrasi": bool(kal),

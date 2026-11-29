@@ -1,25 +1,30 @@
 """Fitur HRV dari sinyal pulsa (BVP kontak atau rPPG): puncak, IBI, domain waktu, domain frekuensi.
 
-Urutan: sinyal difilter pada pita denyut (0,75-4 Hz, sama dengan jalur rPPG), puncak
-dicari dengan jarak minimum sesuai HR maksimum, IBI dihitung dari selisih waktu puncak,
-lalu IBI yang tidak fisiologis dibuang sebelum fitur dihitung.
+Urutan: sinyal difilter pada pita denyut (0,75-4 Hz, sama dengan jalur rPPG), diinterpolasi
+kubik ke ``fs_puncak`` (bawaan 256 Hz) bila laju sampel lebih rendah, puncak dicari dengan jarak
+minimum sesuai HR maksimum, IBI dihitung dari selisih waktu puncak, lalu IBI di luar rentang
+fisiologis atau menyimpang dari median lokal dibuang. Pada 64 Hz satu sampel = 15,6 ms, sehingga
+tanpa interpolasi waktu puncak terkuantisasi sebesar itu.
 
 Fitur domain waktu: MeanNN, SDNN, RMSSD (ms) dan MeanHR (bpm).
-Fitur domain frekuensi: daya LF (0,04-0,15 Hz), HF (0,15-0,4 Hz) dalam ms^2, dan LF/HF.
-Satu siklus LF terlemah (0,04 Hz) berlangsung 25 detik, sehingga jendela pendek tidak
-memuat cukup siklus untuk estimasi yang stabil. Fitur frekuensi karena itu hanya dihitung
-bila jendela minimal ``min_frekuensi_s`` (bawaan 120 detik); jendela lebih pendek ditolak,
-bukan diisi nilai yang tampak sah. Durasi fase ukur belum diputuskan (bimbingan 24 November
-2026), jadi pilihan 60 atau 120 detik ada di config, bukan di kode.
+Fitur domain frekuensi: daya LF (0,04-0,15 Hz), HF (0,15-0,4 Hz) dalam ms^2, dan LF/HF. Hanya
+dihitung bila jendela minimal ``min_lf_s``. Bawaan 120 s (Shaffer dan Ginsberg 2017); 90 s boleh
+dipakai dengan catatan (Baek 2015). Keputusan durasi menunggu bimbingan (KK-JENDELA).
+
+``analisis_jendela`` selalu mengembalikan alasan bila jendela ditolak, agar penolakan bisa
+dihitung per kelas dan per subjek.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 
 from models.stc_rppg.constants import HR_BAND_HZ
+
+_trapz = getattr(np, "trapezoid", None) or np.trapz
 
 FITUR_WAKTU = ("mean_nn", "sdnn", "rmssd", "mean_hr")
 FITUR_FREKUENSI = ("lf", "hf", "lf_hf")
@@ -35,10 +40,14 @@ class SetelanHRV:
     # atau puncak terlewat; ambang 20 persen umum dipakai untuk penyaring berbasis median.
     ambang_lokal: float = 0.20
     lebar_median: int = 5
-    min_frekuensi_s: float = 120.0
+    min_lf_s: float = 120.0
+    fs_puncak: float | None = 256.0  # None = deteksi puncak pada laju sampel asli
     metode_frekuensi: str = "welch"  # welch | lombscargle
     fs_interpolasi: float = 4.0
     min_ibi_valid: float = 0.8  # proporsi IBI tersisa minimal agar jendela dipakai
+    # Jendela ditolak bila puncak kurang dari proporsi ini terhadap jumlah denyut pada HR
+    # terendah yang diizinkan (ibi_maks_ms); tanda puncak banyak terlewat.
+    min_puncak_relatif: float = 0.8
     fitur: tuple[str, ...] = field(default=FITUR_WAKTU)
 
     def __post_init__(self):
@@ -100,15 +109,15 @@ def fitur_waktu(ibi: np.ndarray) -> dict:
 
 def _daya_pita(f: np.ndarray, p: np.ndarray, pita) -> float:
     m = (f >= pita[0]) & (f < pita[1])
-    return float(np.trapz(p[m], f[m])) if m.sum() > 1 else 0.0
+    return float(_trapz(p[m], f[m])) if m.sum() > 1 else 0.0
 
 
 def fitur_frekuensi(
     t: np.ndarray, ibi: np.ndarray, durasi_s: float, s: SetelanHRV
 ) -> dict:
-    if durasi_s < s.min_frekuensi_s:
+    if durasi_s < s.min_lf_s:
         raise ValueError(
-            f"Jendela {durasi_s:g} s lebih pendek dari {s.min_frekuensi_s:g} s; LF/HF tidak dihitung. "
+            f"Jendela {durasi_s:g} s lebih pendek dari min_lf_s {s.min_lf_s:g} s; LF/HF tidak dihitung. "
             "Pakai jendela lebih panjang atau keluarkan fitur frekuensi dari config."
         )
     if s.metode_frekuensi == "welch":
@@ -132,29 +141,105 @@ def fitur_frekuensi(
         # varians IBI (ms^2), sehingga LF dan HF sebanding dengan Welch. LF/HF tidak
         # bergantung pada skala ini.
         pg = lombscargle(t, y, 2 * np.pi * f, precenter=False)
-        luas = float(np.trapz(pg, f))
+        luas = float(_trapz(pg, f))
         p = pg * (float(y.var()) / luas) if luas > 0 else np.zeros_like(pg)
     lf, hf = _daya_pita(f, p, PITA_LF), _daya_pita(f, p, PITA_HF)
     return {"lf": lf, "hf": hf, "lf_hf": lf / hf if hf > 0 else float("nan")}
 
 
-def fitur_jendela(x: np.ndarray, fs: float, s: SetelanHRV) -> dict | None:
-    """Fitur untuk satu jendela sinyal pulsa. None bila IBI valid terlalu sedikit."""
+ALASAN = (
+    "sinyal_datar",
+    "denyut_kurang",
+    "ibi_di_luar_rentang",
+    "artefak_median_lokal",
+    "ibi_valid_kurang_dari_3",
+)
+
+
+@dataclass
+class HasilJendela:
+    fitur: dict | None
+    alasan: str | None
+    n_puncak: int
+    n_ibi_awal: int
+    n_luar_rentang: int
+    n_artefak: int
+
+    @property
+    def valid(self) -> bool:
+        return self.fitur is not None
+
+
+def deteksi_puncak(x: np.ndarray, fs: float, s: SetelanHRV) -> tuple[np.ndarray, float]:
+    """(waktu puncak dalam detik, laju sampel tempat puncak dicari)."""
+    y = filter_pulsa(x, fs)
+    if s.fs_puncak and fs < s.fs_puncak:
+        from scipy.interpolate import CubicSpline
+
+        t0 = np.arange(y.size) / fs
+        tn = np.arange(0.0, t0[-1], 1.0 / s.fs_puncak)
+        y, fs = CubicSpline(t0, y)(tn), float(s.fs_puncak)
+    return cari_puncak(y, fs) / fs, fs
+
+
+def analisis_jendela(x: np.ndarray, fs: float, s: SetelanHRV) -> HasilJendela:
+    """Fitur satu jendela, atau alasan penolakan beserta hitungan tiap tahap penyaringan."""
     durasi = len(x) / fs
     butuh_frek = any(f in FITUR_FREKUENSI for f in s.fitur)
-    if butuh_frek and durasi < s.min_frekuensi_s:
+    if butuh_frek and durasi < s.min_lf_s:
         raise ValueError(
             f"Config meminta {[f for f in s.fitur if f in FITUR_FREKUENSI]} pada jendela "
-            f"{durasi:g} s; minimal {s.min_frekuensi_s:g} s."
+            f"{durasi:g} s; minimal {s.min_lf_s:g} s (min_lf_s)."
         )
-    t, ibi = ibi_dari_puncak(cari_puncak(filter_pulsa(x, fs), fs), fs)
-    n0 = ibi.size
-    t, ibi = saring_ibi(t, ibi, s)
-    if n0 == 0 or ibi.size < 3 or ibi.size / n0 < s.min_ibi_valid:
-        return None
-    out = fitur_waktu(ibi)
+    if float(np.std(x)) < 1e-12:
+        return HasilJendela(None, "sinyal_datar", 0, 0, 0, 0)
+    tp, _ = deteksi_puncak(x, fs, s)
+    t, ibi = tp[1:], np.diff(tp) * 1000.0
+    n0 = int(ibi.size)
+    if tp.size < 2:
+        return HasilJendela(None, "sinyal_datar", int(tp.size), 0, 0, 0)
+    if tp.size < s.min_puncak_relatif * durasi / (s.ibi_maks_ms / 1000.0):
+        return HasilJendela(None, "denyut_kurang", int(tp.size), n0, 0, 0)
+    dalam = (ibi >= s.ibi_min_ms) & (ibi <= s.ibi_maks_ms)
+    n_luar = int((~dalam).sum())
+    t2, ibi2 = saring_ibi(t, ibi, s)
+    n_artefak = n0 - n_luar - int(ibi2.size)
+    if ibi2.size < 3:
+        return HasilJendela(None, "ibi_valid_kurang_dari_3", int(tp.size), n0, n_luar, n_artefak)
+    if ibi2.size / n0 < s.min_ibi_valid:
+        alasan = "ibi_di_luar_rentang" if n_luar >= n_artefak else "artefak_median_lokal"
+        return HasilJendela(None, alasan, int(tp.size), n0, n_luar, n_artefak)
+    out = fitur_waktu(ibi2)
     if butuh_frek:
-        out.update(fitur_frekuensi(t, ibi, durasi, s))
-    out["n_ibi"] = int(ibi.size)
-    out["proporsi_ibi_valid"] = float(ibi.size / n0)
-    return out
+        out.update(fitur_frekuensi(t2, ibi2, durasi, s))
+    out["n_ibi"] = int(ibi2.size)
+    out["proporsi_ibi_valid"] = float(ibi2.size / n0)
+    return HasilJendela(out, None, int(tp.size), n0, n_luar, n_artefak)
+
+
+def fitur_jendela(x: np.ndarray, fs: float, s: SetelanHRV) -> dict | None:
+    """Fitur untuk satu jendela sinyal pulsa. None bila jendela ditolak (lihat analisis_jendela)."""
+    return analisis_jendela(x, fs, s).fitur
+
+
+CONFIG = Path(__file__).with_name("config.yaml")
+
+
+def baca_config(path=None) -> dict:
+    import yaml
+
+    return yaml.safe_load(Path(path or CONFIG).read_text(encoding="utf-8"))
+
+
+def setelan_untuk(panjang_s: float, cfg: dict | None = None, **ganti) -> SetelanHRV:
+    """SetelanHRV untuk satu panjang jendela: fitur frekuensi ikut hanya bila panjang >= min_lf_s."""
+    h = dict((cfg or baca_config())["hrv"])
+    h.update(ganti)
+    min_lf = float(h["min_lf_s"])
+    fitur = tuple(f for f in h["fitur"] if f in FITUR_WAKTU or panjang_s >= min_lf)
+    return SetelanHRV(
+        ibi_min_ms=float(h["ibi_min_ms"]), ibi_maks_ms=float(h["ibi_maks_ms"]),
+        ambang_lokal=float(h["ambang_lokal"]), min_ibi_valid=float(h["min_ibi_valid"]),
+        min_lf_s=min_lf, fs_puncak=None if h.get("fs_puncak") is None else float(h["fs_puncak"]),
+        metode_frekuensi=h["metode_frekuensi"], fitur=fitur,
+    )

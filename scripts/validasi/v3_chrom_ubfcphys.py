@@ -22,7 +22,7 @@ import numpy as np
 
 from data.preprocessing.chrom import chrom, rerata_rgb_roi
 from models.stc_rppg.postprocessing import rPPGProcessor
-from scripts.validasi._umum import info_lingkungan, pastikan_di_luar_repo, tulis_json
+from scripts.validasi._umum import bawaan, info_lingkungan, pastikan_di_luar_repo, periksa_isi, tulis_json
 
 FS_BVP = 64.0
 
@@ -116,12 +116,14 @@ def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("--subjek-dir", required=True)
+    ap.add_argument("--subjek-dir", help="bawaan: <ubfc_phys>/<subjek>")
     ap.add_argument("--subjek", default="s1")
-    ap.add_argument("--keluaran", required=True)
+    ap.add_argument("--keluaran", default=bawaan("runs", "v3"))
     ap.add_argument("--tugas", nargs="+", default=["T1", "T2", "T3"])
     ap.add_argument("--jendela-s", type=float, default=60.0)
     args = ap.parse_args()
+    args.subjek_dir = args.subjek_dir or bawaan("ubfc_phys", args.subjek)
+    periksa_isi(args, "subjek_dir", "keluaran")
     folder = pastikan_di_luar_repo(args.keluaran)
     d = Path(args.subjek_dir)
     semua, lap = (

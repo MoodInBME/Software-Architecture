@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from data.preprocessing.affect_windows import chunk_indices
-from scripts.validasi._umum import pastikan_di_luar_repo
+from scripts.validasi._umum import bawaan, pastikan_di_luar_repo, periksa_isi
 
 
 def ringkas_padding(panjang, clip_len: int = 90, stride: int = 15) -> dict:
@@ -72,11 +72,12 @@ def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("--root", required=True)
-    ap.add_argument("--keluaran", required=True)
+    ap.add_argument("--root", default=bawaan("afew_va"))
+    ap.add_argument("--keluaran", default=bawaan("runs", "padding_afew"))
     ap.add_argument("--clip_len", type=int, nargs="+", default=[90, 48])
     ap.add_argument("--stride", type=int, default=15)
     args = ap.parse_args()
+    periksa_isi(args, "root", "keluaran")
     out = pastikan_di_luar_repo(args.keluaran)
     panjang = panjang_dari_root(args.root)
     hasil = [ringkas_padding(panjang, c, args.stride) for c in args.clip_len]

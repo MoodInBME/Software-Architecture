@@ -1,8 +1,20 @@
-from .model import STCrPPG
-from .fsfe import FSFE
-from .stfe import STFE
-from .predictor import rPPGPredictor
-from .loss import STCHybridLoss
-from .ditac import DiTAC
+"""STC-rPPG. Kelas model dimuat saat diakses, agar constants dan postprocessing bisa diimpor tanpa torch."""
 
-__all__ = ['STCrPPG', 'FSFE', 'STFE', 'rPPGPredictor', 'STCHybridLoss', 'DiTAC']
+from importlib import import_module
+
+_LOKASI = {
+    "STCrPPG": ".model",
+    "FSFE": ".fsfe",
+    "STFE": ".stfe",
+    "rPPGPredictor": ".predictor",
+    "STCHybridLoss": ".loss",
+    "DiTAC": ".ditac",
+}
+
+__all__ = list(_LOKASI)
+
+
+def __getattr__(nama):
+    if nama in _LOKASI:
+        return getattr(import_module(_LOKASI[nama], __name__), nama)
+    raise AttributeError(f"module {__name__!r} has no attribute {nama!r}")

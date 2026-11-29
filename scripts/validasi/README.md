@@ -1,6 +1,6 @@
 # `scripts/validasi/` — validasi lokal
 
-Semua skrip menulis keluaran ke luar repo (bawaan `D:/moodin_runs/`). Peta blok diagram ke skrip ada di `docs/jejak-diagram.md`.
+Semua skrip menulis keluaran ke luar repo (bawaan `D:/moodin_runs/`). Lokasi data dan keluaran dibaca dari `config/paths.local.yaml` (salin dari `config/paths.example.yaml`); argumen eksplisit tetap menang. `python -m scripts.manifest_data` mencatat jumlah berkas dan hash tiap dataset serta duplikat lintas folder. Peta blok diagram ke skrip ada di `docs/jejak-diagram.md`.
 
 | Skrip                                                           | Isi                                                                                                                                               |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -10,6 +10,8 @@ Semua skrip menulis keluaran ke luar repo (bawaan `D:/moodin_runs/`). Peta blok 
 | `v2_afew_stgcn.py`                                              | ST-GCN kepala valensi-arousal pada AFEW-VA, GroupKFold per aktor                                                                                  |
 | `v3_chrom_ubfcphys.py`                                          | CHROM terhadap BVP kontak UBFC-Phys, HR per jendela 60 detik                                                                                      |
 | `v4_unduh_ubfcphys.py`, `v4_fitur_ubfcphys.py` | UBFC-Phys: berkas sinyal 56 subjek, pilih 10 test + 10 ctrl, video bertahap (CHROM lalu video dihapus), tabel fitur HRV jendela 60 dan 120 detik dengan baseline T1 awal |
+| `v3b_chrom_ubfcrppg.py` | CHROM pada UBFC-rPPG DATASET_2, MAE dan RMSE HR per subjek terhadap PPG kontak |
+| `profil_v4.py` | profil data dan gambar EDA ml-pipeline dari CSV fitur V4, satu folder per panjang jendela |
 | `v5_ekspor_onnx.py`, `v5_jetson_trt.sh`, `v5_kalibrasi_int8.py` | ekspor ONNX dan TensorRT di Jetson                                                                                                                |
 | `laporan_padding_afew.py`                                       | jumlah jendela dan persen frame padding AFEW-VA                                                                                                   |
 

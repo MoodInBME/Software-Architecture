@@ -35,6 +35,8 @@ import torch
 
 from scripts.validasi._umum import (
     REPO,
+    bawaan,
+    periksa_isi,
     info_lingkungan,
     pastikan_di_luar_repo,
     tulis_json,
@@ -265,9 +267,9 @@ def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("--manifest", required=True)
+    ap.add_argument("--manifest", help="bawaan: <runs>/prepared/afew-va-T<T>/manifest.json")
     ap.add_argument("--T", type=int, required=True)
-    ap.add_argument("--keluaran", required=True)
+    ap.add_argument("--keluaran", help="bawaan: <runs>/v2_b3/T<T>")
     ap.add_argument("--lipatan", type=int, default=5)
     ap.add_argument("--epoch", type=int, default=30)
     ap.add_argument("--batch", type=int, default=32)
@@ -278,7 +280,11 @@ def main():
         "--arsitektur", choices=("b3", "lama"), default="b3",
         help="b3 = config.yaml (4 unit, tanpa Transformer); lama = 6 unit + Transformer",
     )
-    jalankan(ap.parse_args())
+    args = ap.parse_args()
+    args.manifest = args.manifest or bawaan("runs", "prepared", f"afew-va-T{args.T}", "manifest.json")
+    args.keluaran = args.keluaran or bawaan("runs", "v2_b3", f"T{args.T}")
+    periksa_isi(args, "manifest", "keluaran")
+    jalankan(args)
 
 
 if __name__ == "__main__":

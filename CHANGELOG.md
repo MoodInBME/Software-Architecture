@@ -66,6 +66,19 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/).
 - Jalur stres, bagian fitur (tugas C): `models/stress/hrv.py` menghitung puncak pulsa, IBI dengan penyaring rentang fisiologis dan median lokal, fitur domain waktu (MeanNN, SDNN, RMSSD, MeanHR), serta LF, HF, LF/HF (Welch pada IBI terinterpolasi atau Lomb-Scargle) yang hanya aktif untuk jendela minimal 120 detik. Uji `tests/test_hrv.py` dengan sinyal sintetis ber-IBI diketahui.
 - V4 UBFC-Phys tahap data dan fitur: `data/loaders/ubfc_phys.py`, `scripts/validasi/v4_unduh_ubfcphys.py` (sinyal 56 subjek, pilih 10 test + 10 ctrl, video satu per satu lalu dihapus), dan `scripts/validasi/v4_fitur_ubfcphys.py` (tabel fitur jendela 60 dan 120 detik, baseline dari awal T1). Pemetaan kelas ditandai asumsi. MLP ordinal dan LOSO bersarang belum masuk repo.
 
+- Kalibrasi YuNet ke kotak HOG dlib dari 25 November 2026 tidak sah: folder latih yang dipakai berisi salinan citra uji V1 (01_Indoor, 02_Outdoor) dengan nama folder lain, sehingga penjaga nama folder tidak menangkapnya. Angka `yunet_dlib_kalibrasi` dari run itu tidak dipakai. `v1_kalibrasi_yunet.py` kini menghitung sha1 semua citra uji V1 dan berhenti bila ada citra latih yang isinya sama atau namanya sama dengan citra uji, melewati folder `ibug`, menerima `--sumber afewva` (satu frame tengah per klip AFEW-VA, bergiliran antaraktor), dan `--tandai-tidak-sah` untuk menandai berkas kalibrasi lama. `baca_kalibrasi` menolak berkas berstatus tidak sah.
+- `config/paths.example.yaml`: lokasi data lokal (UBFC-rPPG, UBFC-Phys, 300-W, AFEW-VA, keluaran, model). Skrip validasi membaca `config/paths.local.yaml` (diabaikan git) sebagai nilai bawaan; argumen eksplisit tetap menang.
+- `scripts/manifest_data.py`: jumlah berkas, ukuran, hash per dataset, dan duplikat lintas folder. `data/loaders/ubfc_rppg.py` dan `scripts/validasi/v3b_chrom_ubfcrppg.py` (CHROM pada UBFC-rPPG DATASET_2, MAE dan RMSE HR per subjek terhadap PPG kontak).
+
+- V4 dan `models/stress/hrv.py`: `analisis_jendela` memberi alasan penolakan (sinyal datar, denyut kurang, IBI di luar rentang, artefak median lokal, IBI valid kurang dari 3) beserta hitungan tiap tahap. Sinyal diinterpolasi kubik ke `fs_puncak` (bawaan 256 Hz) sebelum deteksi puncak. `SetelanHRV.min_frekuensi_s` diganti `min_lf_s`.
+- `models/stress/config.yaml`: fitur HRV, panjang jendela 60, 90, 120 s, `min_lf_s`, `fs_puncak`, durasi baseline 90 s, dan durasi fase ukur. Nilai yang menunggu bimbingan ditandai KK-HRV dan KK-JENDELA.
+- `v4_fitur_ubfcphys.py` membaca config itu: baseline dari 90 s pertama T1, jendela Normal hanya dari sisa T1, ringkasan jendela valid dan alasan penolakan per kelas dan per subjek, dan `--banding-interpolasi` untuk membandingkan 64 Hz asli dengan 256 Hz.
+- `models/stc_rppg/__init__.py` memuat kelas model saat diakses, sehingga `constants` dan `postprocessing` bisa diimpor tanpa torch.
+
+- `ml_pipeline/guard.py` (salinan pustaka plugin ml-pipeline, Apache-2.0, lisensi di `ml_pipeline/LICENSE-guard.txt`) dan `scripts/validasi/profil_v4.py` untuk profil data dan gambar EDA dari CSV fitur V4 di laptop. Catatan gerbang dan statistik data di `ml_pipeline/` diabaikan git.
+- `models/stc_rppg/train.py` memuat checkpoint lewat `muat_checkpoint` dengan `weights_only=True` (ISU-106). Uji `tests/test_muat_checkpoint.py`.
+- `waktu_landmark.py` mencatat versi OpenCV (beserta dukungan CUDA dan GStreamer), dlib, dan JetPack di keluaran.
+
 ### Dipindah
 
 - Dokumen kerja era GEMASTIK di `docs/` ke `docs/arsip-gemastik/`.

@@ -86,40 +86,32 @@ def test_alur_sinyal_pilih_fitur(tmp_path, monkeypatch):
     assert sorted(hasil["pilihan"].values()) == ["ctrl", "ctrl", "test", "test"]
 
     keluar = tmp_path / "v4"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "v4",
-            "--akar",
-            str(akar),
-            "--keluaran",
-            str(keluar),
-            "--jendela",
-            "60",
-            "120",
-            "--baseline",
-            "t1_awal",
-        ],
-    )
+    monkeypatch.setattr(sys, "argv", ["v4", "--akar", str(akar), "--keluaran", str(keluar),
+                                      "--baseline", "t1_awal", "--banding-interpolasi"])
     F.main()
     lap = json.loads((keluar / "v4_fitur_ringkasan.json").read_text(encoding="utf-8"))
-    t60 = lap["tabel"]["fitur_bvp_60s_t1_awal.csv"]
-    assert (
-        t60["per_kelas"]["Normal"] == 3 * 4
-    )  # T1 sesudah baseline 60 s: 3 jendela x 4 subjek
+    assert lap["baseline_s"] == 90.0
+    t60 = lap["tabel"]["fitur_bvp_60s_t1_awal_256hz.csv"]
+    # Baseline T1 0-90 s; jendela Normal dari 90-180 s: dua jendela 60 s per subjek.
+    assert t60["per_kelas"]["Normal"]["jendela"] == 2 * 4
+    assert t60["per_kelas"]["Stres Akut"]["jendela"] == 2 * 5 * 2  # 2 subjek test, T2+T3, 5 jendela
     assert "lf_hf" not in t60["fitur"]
-    t120 = lap["tabel"]["fitur_bvp_120s_t1_awal.csv"]
+    t90 = lap["tabel"]["fitur_bvp_90s_t1_awal_256hz.csv"]
+    assert t90["per_kelas"]["Normal"]["jendela"] == 4
+    t120 = lap["tabel"]["fitur_bvp_120s_t1_awal_256hz.csv"]
     assert "lf_hf" in t120["fitur"]
-    # T1 180 s: baseline 0-60 s menyisakan tepat satu jendela 120 s (60-180 s) per subjek.
-    assert t120["per_kelas"]["Normal"] == 4 and t120["per_kelas"]["Stres Akut"] == 8
-    with open(keluar / "fitur_bvp_60s_t1_awal.csv", encoding="utf-8") as f:
+    assert t120["per_kelas"]["Normal"]["jendela"] == 0  # sisa T1 hanya 90 s
+    assert "fitur_bvp_60s_t1_awal_asli.csv" in lap["tabel"]
+    for r in lap["tabel"].values():
+        tolak = r["total"]["jendela"] - r["total"]["valid"]
+        assert sum(r["total"]["alasan"].values()) == tolak
+        assert set(r["per_subjek"]) == {"s1", "s2", "s4", "s5"} or len(r["per_subjek"]) == 4
+    with open(keluar / "fitur_bvp_60s_t1_awal_256hz.csv", encoding="utf-8") as f:
         baris = [r for r in csv.DictReader(f) if r["valid"] == "True"]
+    assert all(float(r["mulai_s"]) >= 90.0 for r in baris if r["tugas"] == "T1")
     t1 = [float(r["mean_nn_d"]) for r in baris if r["tugas"] == "T1"]
     t2 = [float(r["mean_nn_d"]) for r in baris if r["tugas"] == "T2"]
-    assert (
-        abs(np.mean(t1)) < 30 and np.mean(t2) < -100
-    )  # T2 lebih cepat dari baseline T1
+    assert abs(np.mean(t1)) < 30 and np.mean(t2) < -100  # T2 lebih cepat dari baseline T1
 
 
 def test_sumber_harus_tepat_satu():

@@ -17,7 +17,7 @@ def pulsa(
     t = np.arange(n) / fs
     x = np.zeros(n)
     for tp in t_puncak:
-        x += np.exp(-0.5 * ((t - tp) / 0.06) ** 2)
+        x += np.exp(-0.5 * ((t - tp) / 0.1) ** 2)
     rng = np.random.default_rng(seed)
     return x + derau * rng.standard_normal(n)
 
@@ -73,7 +73,7 @@ def test_frekuensi_ditolak_pada_jendela_pendek():
     s = H.SetelanHRV(fitur=H.FITUR_WAKTU + H.FITUR_FREKUENSI)
     with pytest.raises(ValueError, match="minimal 120"):
         H.fitur_jendela(pulsa(np.full(70, 800.0)), FS, s)
-    s60 = H.SetelanHRV(min_frekuensi_s=60.0, fitur=H.FITUR_WAKTU + H.FITUR_FREKUENSI)
+    s60 = H.SetelanHRV(min_lf_s=60.0, fitur=H.FITUR_WAKTU + H.FITUR_FREKUENSI)
     assert "lf_hf" in H.fitur_jendela(pulsa(ibi_bermodulasi(62, a_lf=40)), FS, s60)
 
 
@@ -87,3 +87,29 @@ def test_setelan_menolak_isian_salah():
         H.SetelanHRV(metode_frekuensi="fft")
     with pytest.raises(ValueError):
         H.SetelanHRV(fitur=("pnn50",))
+
+
+def test_alasan_penolakan():
+    s = H.SetelanHRV()
+    assert H.analisis_jendela(np.zeros(int(60 * FS)), FS, s).alasan == "sinyal_datar"
+    # Denyut hanya di 10 detik pertama: puncak jauh di bawah jumlah minimum untuk 60 s.
+    x = np.zeros(int(60 * FS))
+    x[: int(10 * FS)] = pulsa(np.full(12, 800.0))[: int(10 * FS)]
+    assert H.analisis_jendela(x, FS, s).alasan == "denyut_kurang"
+    # Sepertiga IBI dibuat menyimpang 35 persen: ditolak oleh median lokal, bukan rentang.
+    ibi = np.full(75, 800.0)
+    ibi[::3] = 1080.0
+    h = H.analisis_jendela(pulsa(ibi), FS, s)
+    assert h.alasan == "artefak_median_lokal" and h.n_artefak > 0 and h.n_luar_rentang == 0
+    ok = H.analisis_jendela(pulsa(np.full(75, 800.0)), FS, s)
+    assert ok.valid and ok.alasan is None
+    assert set(H.ALASAN) >= {"denyut_kurang", "ibi_di_luar_rentang", "artefak_median_lokal"}
+
+
+def test_interpolasi_256hz_mengurangi_galat_kuantisasi():
+    ibi = ibi_bermodulasi(62, a_hf=15)
+    acuan = H.fitur_waktu(ibi[1:-1])["rmssd"]
+    x = pulsa(ibi)
+    tanpa = H.fitur_jendela(x, FS, H.SetelanHRV(fs_puncak=None))
+    dengan = H.fitur_jendela(x, FS, H.SetelanHRV(fs_puncak=256.0))
+    assert abs(dengan["rmssd"] - acuan) < abs(tanpa["rmssd"] - acuan)
