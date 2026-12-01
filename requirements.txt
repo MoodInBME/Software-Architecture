@@ -32,10 +32,11 @@ matplotlib>=3.7
 seaborn>=0.13
 
 # ---- Ekspor / kuantisasi edge (deployment/) ----
-onnx>=1.15,<1.17
+onnx>=1.22,<1.23
+protobuf>=4.25.8,<5     # <5: syarat mediapipe 0.10.14
 onnxruntime>=1.17,<1.19
 
-# ---- Kontrak IPC dengan repo Interface-Display ----
+# ---- Kontrak IPC dengan Interface-App (MQTT, ADR-10) ----
 paho-mqtt==2.1.0
 
 # ---- OPSIONAL (berat, hanya jika tetap mempertahankan dlib) ----
