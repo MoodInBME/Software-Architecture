@@ -87,6 +87,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/).
 - `interaction/tangan_sintetis.py`: titik sendi tangan sintetis untuk uji dan simulasi gestur (dipindah dari `tests/test_gestur.py`).
 - `scripts/uji_kamera_ganda.py`: FPS C920 (V4L2) dan IMX219 (CSI) bersamaan, serta beban CPU, GPU, dan suhu saat MediaPipe Hands dan pelacak landmark berjalan. Untuk Jetson; belum dijalankan.
 - Uji `tests/test_ubfc_rppg_cap_waktu.py`, `tests/test_v1_bagian.py`, `tests/test_layanan.py`, `tests/test_uji_kamera_ganda.py`, dan uji jarak puncak di `tests/test_hrv.py`.
+- `scripts/validasi/v1_irisan.py`: NME beberapa kandidat landmark V1 pada irisan citra yang wajahnya ditemukan benar oleh semua kandidat, dengan tingkat gagal per kandidat atas semua citra dilaporkan terpisah. `scripts/validasi/v4_diagnosa_jarak.py`: per jendela V4, frekuensi dominan sebelum dan sesudah aturan subharmonik, HR acuan dari deteksi bawaan, jarak puncak, dan alasan tolak dengan dan tanpa opsi `jarak_relatif_hr`. Uji `tests/test_v1_irisan.py` dan `tests/test_v4_diagnosa.py`.
 
 ### Dipindah
 
