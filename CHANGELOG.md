@@ -29,6 +29,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/).
 - `scripts/validasi/v1_nme_300w.py`: beberapa kalibrasi sekaligus (`--kalibrasi afewva=... 300w=...`), `--kandidat` untuk memilih kandidat, `--bagian K/N` dan `--gabung` untuk memecah 600 gambar ke beberapa proses lalu menggabungkan ringkasannya. CSV per gambar memuat waktu proses (`ms`).
 - `communication/` mengikuti kontrak IPC 2.1.0: topik `moodin/voice/request`, `moodin/voice/event`, `moodin/weather/current` beserta `VoiceRequest`, `VoiceEvent`, `WeatherCurrent`; `MoodInMqttClient.subscribe()` dan `publish_json()` untuk topik tambahan, dengan langganan yang dipulihkan setelah sambung ulang. **[lintas repo]** ADR-17 dan kontrak 2.1.0 di MoodIn-master; Interface-App membaca topik baru.
 - `docs/setup-windows.md`: jalur folder `C:\Users\Jeremia\MoodIn`, dan bagian perbaikan venv setelah folder induk diganti nama (peluncur `.exe` dan `activate.bat` menyimpan jalur absolut; `pip install -e .` memang tidak dipakai karena repo tidak dipaketkan).
+- Kunci dependensi untuk 96 peringatan Dependabot (tiga paket di enam berkas): `onnx` 1.16.2 ke 1.22.0, `protobuf` 4.25.5 ke 4.25.8, `pytest` 8.3.4 ke 9.0.3, di `requirements/constraints.txt`, `requirements.txt`, `requirements-jetson.txt`, dan `requirements-dev.txt`. Satu peringatan `protobuf` (GHSA-7gcm-g887-7qv7, perbaikan di 5.29.6) tetap terbuka karena mediapipe 0.10.14 meminta protobuf di bawah 5.
 
 ### Ditambahkan
 
