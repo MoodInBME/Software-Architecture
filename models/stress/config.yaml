@@ -12,6 +12,9 @@ hrv:
   ibi_maks_ms: 1500
   ambang_lokal: 0.20
   min_ibi_valid: 0.8
+  # Jarak minimum antarpuncak = pecahan periode HR dominan jendela (mis. 0.6). null = mati,
+  # jarak tetap 1/4 detik. Dibandingkan di V4 sebelum dipilih; belum jadi bawaan.
+  jarak_relatif_hr: null
 
 baseline:
   # Baseline per subjek dari detik awal sesi istirahat; jendela uji tidak tumpang tindih dengannya.

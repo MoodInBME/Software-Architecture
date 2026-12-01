@@ -3,7 +3,9 @@
 Pasangan V3 (CHROM pada UBFC-Phys). Video dibaca frame demi frame; hanya rerata RGB ROI kulit
 yang disimpan di memori. HR rPPG dan HR acuan dihitung dengan estimator yang sama
 (``rPPGProcessor.estimate_bpm``) per jendela ``--jendela-s`` detik tanpa tumpang tindih, dengan
-jendela disejajarkan menurut waktu. Data tetap di laptop; keluaran hanya angka.
+jendela disejajarkan menurut waktu. PPG acuan dicuplik ulang ke fps video dari cap waktunya
+(``AcuanUBFCrPPG.seragam``), karena cap waktu berkas tidak seragam dan di 9 dari 42 subjek ada
+cap waktu ganda. Data tetap di laptop; keluaran hanya angka.
 
     python -m scripts.validasi.v3b_chrom_ubfcrppg
     python -m scripts.validasi.v3b_chrom_ubfcrppg --subjek subject1 subject3 --jendela-s 30
@@ -29,6 +31,9 @@ from scripts.validasi._umum import (
     periksa_isi,
     tulis_json,
 )
+
+
+BATAS_FRAME_TERBACA = 0.99
 
 
 def hr_jendela(
@@ -95,16 +100,45 @@ def main():
     )
     for nama, vid, gt in daftar:
         t0 = time.perf_counter()
-        acuan = baca_ground_truth(gt)
+        try:
+            acuan = baca_ground_truth(gt)
+        except ValueError as e:
+            # Satu berkas rusak atau terbaca sebagian tidak boleh menggagalkan 41 subjek lain.
+            lap["per_subjek"][nama] = {"n_jendela": 0, "status": "acuan_gagal", "galat": str(e)}
+            print(f"{nama}: acuan gagal dibaca, subjek dilewati. {e}")
+            continue
         rgb, fps = rgb_streaming(str(vid))
-        baris = hr_jendela(chrom(rgb, fps), fps, acuan.ppg, acuan.fs, args.jendela_s)
+        info = {
+            "fps": round(fps, 3),
+            "fs_acuan_berkas": round(acuan.fs, 3),
+            "n_cap_waktu_ganda": acuan.n_duplikat,
+            "celah_maks_acuan_s": round(acuan.celah_maks_s, 3),
+            "frame_video": int(rgb.shape[0]),
+            "sampel_acuan": int(acuan.t.size),
+        }
+        # Di DATASET_2 satu sampel acuan dicatat per frame. Frame terbaca jauh lebih sedikit
+        # berarti pembacaan video terputus (pernah terjadi lewat folder jaringan), bukan data asli.
+        if rgb.shape[0] < BATAS_FRAME_TERBACA * acuan.t.size:
+            lap["per_subjek"][nama] = {
+                "n_jendela": 0,
+                "status": "video_terpotong",
+                **info,
+            }
+            print(
+                f"{nama}: hanya {rgb.shape[0]} dari {acuan.t.size} frame terbaca; "
+                "subjek dilewati. Jalankan ulang subjek ini."
+            )
+            continue
+        # Acuan dicuplik ulang ke fps video: cap waktu berkas tidak seragam dan kadang ganda.
+        ppg_seragam, fs_acuan = acuan.seragam(fps)
+        baris = hr_jendela(chrom(rgb, fps), fps, ppg_seragam, fs_acuan, args.jendela_s)
         for b in baris:
             b["subjek"] = nama
         semua += baris
         lap["per_subjek"][nama] = {
             **ringkas(baris),
-            "fps": round(fps, 3),
-            "fs_acuan": round(acuan.fs, 3),
+            "status": "ok",
+            **info,
             "persen_frame_tanpa_wajah": round(
                 100.0 * float(np.isnan(rgb).any(axis=1).mean()), 2
             ),
@@ -112,6 +146,9 @@ def main():
         }
         print(nama, lap["per_subjek"][nama])
     per = [v for v in lap["per_subjek"].values() if v["n_jendela"]]
+    lap["subjek_dilewati"] = {
+        n: v["status"] for n, v in lap["per_subjek"].items() if v["status"] != "ok"
+    }
     lap["gabungan_jendela"] = ringkas(semua)
     lap["antarsubjek"] = {
         "n_subjek": len(per),

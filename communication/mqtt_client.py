@@ -1,4 +1,4 @@
-"""Klien MQTT MoodIn (pembungkus paho-mqtt 2.x) sesuai kontrak IPC 2.0.0.
+"""Klien MQTT MoodIn (pembungkus paho-mqtt 2.x) sesuai kontrak IPC 2.1.0.
 
 Fitur:
   - Last Will & Testament (LWT) otomatis di moodin/presence (retained) ->
@@ -46,6 +46,7 @@ class MoodInMqttClient:
         self.port = port
         self.session_id = session_id or new_session_id()
         self._command_cb: Optional[Callable[[UiCommand], None]] = None
+        self._langganan: dict[str, tuple[int, Callable[[str], None]]] = {}
         self.connected = False
 
         self.client = mqtt.Client(
@@ -89,11 +90,21 @@ class MoodInMqttClient:
         # umumkan online (retained) + langganan perintah UI
         self.publish_presence(topics.PRESENCE_ONLINE)
         client.subscribe(topics.TOPIC_UI_COMMAND, qos=topics.QOS_UI_COMMAND)
+        # Langganan tambahan diulang di sini agar pulih setelah sambung ulang.
+        for topik, (qos, _) in self._langganan.items():
+            client.subscribe(topik, qos=qos)
 
     def _on_disconnect(self, client, userdata, *args):
         self.connected = False
 
     def _on_message(self, client, userdata, msg):
+        if msg.topic in self._langganan:
+            try:
+                teks = msg.payload.decode("utf-8")
+            except UnicodeDecodeError as e:
+                print(f"[mqtt] payload {msg.topic} bukan UTF-8: {e}")
+                return
+            self._langganan[msg.topic][1](teks)
         if msg.topic == topics.TOPIC_UI_COMMAND and self._command_cb:
             try:
                 cmd = UiCommand.from_json(msg.payload.decode("utf-8"))
@@ -147,9 +158,19 @@ class MoodInMqttClient:
             retain=False,
         )
 
+    def publish_json(self, topic: str, payload: str, qos: int, retain: bool = False):
+        """Pesan yang sudah divalidasi kontraknya (to_json) ke topik apa pun di kontrak."""
+        self.client.publish(topic, payload, qos=qos, retain=retain)
+
     # ---- subscribe ----
     def on_command(self, callback: Callable[[UiCommand], None]):
         self._command_cb = callback
+
+    def subscribe(self, topic: str, qos: int, callback: Callable[[str], None]):
+        """Callback menerima payload JSON mentah (str). Tetap berlaku setelah sambung ulang."""
+        self._langganan[topic] = (qos, callback)
+        if self.connected:
+            self.client.subscribe(topic, qos=qos)
 
 
 def payload_dict(obj) -> dict:

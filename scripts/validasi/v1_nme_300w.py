@@ -10,7 +10,14 @@ Kandidat (semua memilih wajah yang kotaknya paling dekat dengan kotak anotasi .p
     diteruskan ke shape_predictor_68 dlib.
   * ``yunet_dlib_kalibrasi``: seperti ``yunet_dlib``, tetapi kotak YuNet dipetakan dulu ke
     gaya kotak HOG dlib dengan parameter dari ``v1_kalibrasi_yunet.py`` (``--kalibrasi``).
-    Parameter dipasang pada bagian latih 300-W, bukan pada 600 gambar uji ini.
+    Parameter dipasang pada data latih (AFEW-VA atau bagian latih 300-W), bukan pada 600
+    gambar uji ini. Beberapa kalibrasi bisa dibandingkan sekaligus dengan
+    ``--kalibrasi afewva=... 300w=...``; nama kandidatnya ``yunet_dlib_kalibrasi_<nama>``.
+
+``--kandidat`` membatasi kandidat yang dijalankan (bawaan semua yang tersedia), misalnya
+hanya ``yunet_dlib`` dan kalibrasi saat membandingkan kalibrasi. ``--bagian K/N`` memproses
+potongan ke-K dari N (berselang, K mulai 1) dan menulis CSV per gambar saja; gabungkan dengan
+``--gabung`` (lihat ``gabung_bagian``).
 
 Metrik:
   * ``persen_terdeteksi``: ada prediksi wajah; ``persen_cocok``: kotak landmark prediksi
@@ -187,15 +194,55 @@ class KandidatMediaPipe:
         }
 
 
+KANDIDAT = ("mediapipe", "openface", "dlib_hog", "yunet_dlib", "yunet_dlib_kalibrasi")
+
+
+def nama_kalibrasi(isian: list[str]) -> dict[str, str]:
+    """``[path]`` atau ``[nama=path, ...]`` -> {nama kandidat: path}.
+
+    Satu path tanpa nama tetap bernama ``yunet_dlib_kalibrasi`` agar hasil lama sebanding.
+    """
+    if len(isian) == 1 and "=" not in isian[0]:
+        return {"yunet_dlib_kalibrasi": isian[0]}
+    out = {}
+    for x in isian:
+        if "=" not in x:
+            raise SystemExit(
+                f"--kalibrasi {x!r}: beri nama bila lebih dari satu, mis. afewva=<path json>."
+            )
+        nama, path = x.split("=", 1)
+        k = f"yunet_dlib_kalibrasi_{nama}"
+        if k in out:
+            raise SystemExit(f"--kalibrasi: nama {nama!r} dipakai dua kali.")
+        out[k] = path
+    return out
+
+
+def potong_bagian(pasangan: list, bagian: str | None) -> list:
+    """Potongan ke-K dari N secara berselang, agar tiap potongan berisi semua subset."""
+    if not bagian:
+        return pasangan
+    try:
+        k, n = (int(v) for v in bagian.split("/"))
+    except ValueError:
+        raise SystemExit(f"--bagian {bagian!r}: tulis K/N, mis. 1/4.") from None
+    if not 1 <= k <= n:
+        raise SystemExit(f"--bagian {bagian!r}: K harus 1 sampai N.")
+    return pasangan[k - 1 :: n]
+
+
 class KandidatDlib:
     """shape_predictor_68 dlib dengan detektor HOG dlib atau kotak YuNet."""
 
     def __init__(
-        self, model_path: str, yunet_path: str | None = None, kalibrasi: dict | None = None
+        self,
+        model_path: str,
+        yunet_path: str | None = None,
+        kalibrasi: dict[str, dict] | None = None,
     ):
         import dlib
 
-        self.kalibrasi = kalibrasi
+        self.kalibrasi = kalibrasi or {}
         self.dlib = dlib
         self.det = dlib.get_frontal_face_detector()
         self.sp = dlib.shape_predictor(model_path)
@@ -240,8 +287,6 @@ class KandidatDlib:
             hasil.append(self._bentuk(rgb, self.dlib.rectangle(kiri, atas, kanan, bawah)))
         return _pilih_terdekat(hasil, gt)
 
-    def yunet_dlib_kalibrasi(self, bgr, gt):
-        return self.yunet_dlib(bgr, gt, self.kalibrasi)
 
 
 def baca_openface(folder: Path, img: Path, gt):
@@ -258,6 +303,46 @@ def _ukur(fungsi, *a):
     t = time.perf_counter()
     hasil = fungsi(*a)
     return hasil, 1000 * (time.perf_counter() - t)
+
+
+
+def gabung_bagian(berkas: list[str], folder: Path) -> None:
+    """Ringkasan dari beberapa v1_per_gambar.csv hasil --bagian; gambar ganda ditolak."""
+    hasil, waktu, baris_csv, dilihat = {}, {}, [], set()
+    for b in berkas:
+        with open(b, encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                kunci = (r["subset"], r["gambar"], r["kandidat"])
+                if kunci in dilihat:
+                    raise SystemExit(f"{b}: {kunci} sudah ada di bagian lain; bagian tumpang tindih.")
+                dilihat.add(kunci)
+                nilai = {
+                    "terdeteksi": r["terdeteksi"] == "True",
+                    "cocok": r["cocok"] == "True",
+                    "nme": float(r["nme"]),
+                    **{f"nme_{w}": float(r[f"nme_{w}"]) for w in WILAYAH},
+                }
+                hasil.setdefault(r["kandidat"], []).append(nilai)
+                if r.get("ms"):
+                    waktu.setdefault(r["kandidat"], []).append(float(r["ms"]))
+                baris_csv.append(r)
+    n_gambar = {k: len(v) for k, v in hasil.items()}
+    lap = {
+        "lingkungan": info_lingkungan(),
+        "jumlah_gambar": max(n_gambar.values()) if n_gambar else 0,
+        "n_per_kandidat": n_gambar,
+        "ambang_gagal": AMBANG,
+        "iou_min_cocok": IOU_MIN,
+        "digabung_dari": [str(b) for b in berkas],
+        "kandidat": {k: ringkas(v, waktu.get(k, [])) for k, v in hasil.items()},
+    }
+    tulis_json(folder / "v1_ringkasan.json", lap)
+    with open(folder / "v1_per_gambar.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=list(baris_csv[0]))
+        w.writeheader()
+        w.writerows(baris_csv)
+    for k, v in lap["kandidat"].items():
+        print(k, {x: y for x, y in v.items() if x != "per_wilayah_cocok"})
 
 
 def main():
@@ -279,13 +364,33 @@ def main():
     )
     ap.add_argument(
         "--kalibrasi",
-        help="kalibrasi_yunet_dlib.json dari v1_kalibrasi_yunet (opsional, butuh --yunet-model)",
+        nargs="+",
+        default=[],
+        help="kalibrasi_yunet_dlib.json dari v1_kalibrasi_yunet, atau nama=path untuk "
+        "beberapa kalibrasi (opsional, butuh --yunet-model)",
+    )
+    ap.add_argument(
+        "--kandidat",
+        nargs="+",
+        choices=KANDIDAT,
+        default=list(KANDIDAT),
+        help="kandidat yang dijalankan; yang butuh berkas tidak tersedia tetap dilewati",
+    )
+    ap.add_argument("--bagian", help="K/N: proses potongan ke-K dari N")
+    ap.add_argument(
+        "--gabung",
+        nargs="+",
+        metavar="CSV",
+        help="gabungkan v1_per_gambar.csv dari beberapa --bagian menjadi ringkasan",
     )
     ap.add_argument(
         "--maks", type=int, default=0, help="batasi jumlah gambar (0 = semua)"
     )
     args = ap.parse_args()
     periksa_isi(args, "root", "keluaran")
+    if args.gabung:
+        gabung_bagian(args.gabung, pastikan_di_luar_repo(args.keluaran))
+        return
 
     import cv2
 
@@ -293,20 +398,24 @@ def main():
     pasangan = daftar_gambar(args.root)
     if args.maks:
         pasangan = pasangan[: args.maks]
+    pasangan = potong_bagian(pasangan, args.bagian)
     if not pasangan:
         raise SystemExit(
             f"Tidak ada pasangan gambar dan .pts di {args.root}/**/01_Indoor atau 02_Outdoor"
         )
 
-    mp_c = KandidatMediaPipe()
+    pilih = set(args.kandidat)
+    mp_c = KandidatMediaPipe() if "mediapipe" in pilih else None
     dl_c = None
-    if args.dlib_model:
+    if args.dlib_model and pilih & {"dlib_hog", "yunet_dlib", "yunet_dlib_kalibrasi"}:
         try:
-            kal = None
-            if args.kalibrasi:
+            kal = {}
+            if args.kalibrasi and "yunet_dlib_kalibrasi" in pilih:
                 from scripts.validasi.v1_kalibrasi_yunet import baca_kalibrasi
 
-                kal = baca_kalibrasi(args.kalibrasi)
+                kal = {
+                    k: baca_kalibrasi(v) for k, v in nama_kalibrasi(args.kalibrasi).items()
+                }
             dl_c = KandidatDlib(args.dlib_model, args.yunet_model, kal)
         except (ImportError, RuntimeError, AttributeError) as e:
             print(f"dlib dilewati: {e}")
@@ -319,29 +428,36 @@ def main():
         if bgr is None:
             raise SystemExit(f"Gambar tidak terbaca: {img}")
         prediksi = {}
-        mp_out, ms = _ukur(mp_c, bgr, gt)
-        prediksi["mediapipe_A"], prediksi["mediapipe_B"] = mp_out["A"], mp_out["B"]
-        waktu.setdefault("mediapipe_A", []).append(ms)
-        waktu.setdefault("mediapipe_B", []).append(ms)
-        if args.openface_dir:
+        if mp_c is not None:
+            mp_out, ms = _ukur(mp_c, bgr, gt)
+            prediksi["mediapipe_A"], prediksi["mediapipe_B"] = mp_out["A"], mp_out["B"]
+            waktu.setdefault("mediapipe_A", []).append(ms)
+            waktu.setdefault("mediapipe_B", []).append(ms)
+        if args.openface_dir and "openface" in pilih:
             prediksi["openface"] = baca_openface(Path(args.openface_dir), img, gt)
         if dl_c is not None:
-            prediksi["dlib_hog"], ms = _ukur(dl_c.hog, bgr, gt)
-            waktu.setdefault("dlib_hog", []).append(ms)
+            if "dlib_hog" in pilih:
+                prediksi["dlib_hog"], ms = _ukur(dl_c.hog, bgr, gt)
+                waktu.setdefault("dlib_hog", []).append(ms)
             if dl_c.yunet is not None:
-                prediksi["yunet_dlib"], ms = _ukur(dl_c.yunet_dlib, bgr, gt)
-                waktu.setdefault("yunet_dlib", []).append(ms)
-                if dl_c.kalibrasi is not None:
-                    prediksi["yunet_dlib_kalibrasi"], ms = _ukur(
-                        dl_c.yunet_dlib_kalibrasi, bgr, gt
-                    )
-                    waktu.setdefault("yunet_dlib_kalibrasi", []).append(ms)
+                if "yunet_dlib" in pilih:
+                    prediksi["yunet_dlib"], ms = _ukur(dl_c.yunet_dlib, bgr, gt)
+                    waktu.setdefault("yunet_dlib", []).append(ms)
+                for nama_k, kal in dl_c.kalibrasi.items():
+                    prediksi[nama_k], ms = _ukur(dl_c.yunet_dlib, bgr, gt, kal)
+                    waktu.setdefault(nama_k, []).append(ms)
         del bgr
         for k, p in prediksi.items():
             r = nilai_gambar(p, gt)
             hasil.setdefault(k, []).append(r)
             baris_csv.append(
-                {"gambar": img.name, "subset": img.parent.name, "kandidat": k, **r}
+                {
+                    "gambar": img.name,
+                    "subset": img.parent.name,
+                    "kandidat": k,
+                    "ms": round(waktu[k][-1], 2) if k in waktu else "",
+                    **r,
+                }
             )
 
     ringkasan = {k: ringkas(v, waktu.get(k, [])) for k, v in hasil.items()}
@@ -351,6 +467,8 @@ def main():
         "ambang_gagal": AMBANG,
         "iou_min_cocok": IOU_MIN,
         "kandidat": ringkasan,
+        "kalibrasi": nama_kalibrasi(args.kalibrasi) if args.kalibrasi else {},
+        "bagian": args.bagian,
     }
     tulis_json(folder / "v1_ringkasan.json", lap)
     with open(folder / "v1_per_gambar.csv", "w", newline="", encoding="utf-8") as f:

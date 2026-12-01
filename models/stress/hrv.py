@@ -48,6 +48,9 @@ class SetelanHRV:
     # Jendela ditolak bila puncak kurang dari proporsi ini terhadap jumlah denyut pada HR
     # terendah yang diizinkan (ibi_maks_ms); tanda puncak banyak terlewat.
     min_puncak_relatif: float = 0.8
+    # Jarak minimum antarpuncak sebagai pecahan periode HR dominan jendela (mis. 0.6), agar
+    # takik dikrotik tidak terhitung sebagai denyut. None = jarak tetap 1/4 detik (HR maks).
+    jarak_relatif_hr: float | None = None
     fitur: tuple[str, ...] = field(default=FITUR_WAKTU)
 
     def __post_init__(self):
@@ -56,6 +59,11 @@ class SetelanHRV:
         tak_dikenal = [f for f in self.fitur if f not in FITUR_WAKTU + FITUR_FREKUENSI]
         if tak_dikenal:
             raise ValueError(f"Fitur tidak dikenal: {tak_dikenal}")
+        if self.jarak_relatif_hr is not None and not 0.0 < self.jarak_relatif_hr < 1.0:
+            raise ValueError(
+                f"jarak_relatif_hr harus di antara 0 dan 1 (pecahan periode HR), "
+                f"didapat {self.jarak_relatif_hr}."
+            )
 
 
 def filter_pulsa(x: np.ndarray, fs: float) -> np.ndarray:
@@ -65,11 +73,47 @@ def filter_pulsa(x: np.ndarray, fs: float) -> np.ndarray:
     return sosfiltfilt(sos, np.asarray(x, dtype=np.float64))
 
 
-def cari_puncak(x: np.ndarray, fs: float) -> np.ndarray:
-    """Indeks puncak sistolik pada sinyal yang sudah difilter."""
+PITA_F0 = (HR_BAND_HZ[0], 3.0)
+RASIO_SUBHARMONIK = 0.2
+
+
+def frekuensi_dominan(x: np.ndarray, fs: float, pita=PITA_F0) -> float | None:
+    """Frekuensi puncak PSD Welch di pita denyut (Hz), None bila sinyal terlalu pendek."""
+    from scipy.signal import welch
+
+    n = min(x.size, int(16 * fs))  # resolusi sekitar 0,06 Hz atau 4 bpm
+    if n < int(4 * fs):
+        return None
+    f, p = welch(x, fs=fs, nperseg=n)
+    m = (f >= pita[0]) & (f <= pita[1])
+    if not m.any() or float(p[m].max()) <= 0.0:
+        return None
+    f0 = float(f[m][np.argmax(p[m])])
+    # Gelombang dikrotik yang tinggi bisa membuat harmonik kedua lebih kuat dari fundamental,
+    # dan jarak dari f0 yang salah justru meloloskan gelombang itu. Ambang 0,2 dipilih dari
+    # pulsa sintetis (rasio fundamental/harmonik 0,27 pada gelombang kedua 70 persen).
+    setengah = f0 / 2.0
+    if setengah >= pita[0]:
+        p_setengah = float(np.interp(setengah, f, p))
+        if p_setengah >= RASIO_SUBHARMONIK * float(p[m].max()):
+            return setengah
+    return f0
+
+
+def cari_puncak(
+    x: np.ndarray, fs: float, f0: float | None = None, relatif: float | None = None
+) -> np.ndarray:
+    """Indeks puncak sistolik pada sinyal yang sudah difilter.
+
+    Jarak minimum bawaan sesuai HR maksimum (4 Hz). Bila ``f0`` dan ``relatif`` diberikan,
+    jarak dinaikkan menjadi ``relatif`` kali periode HR dominan, tidak pernah lebih kecil
+    dari jarak bawaan.
+    """
     from scipy.signal import find_peaks
 
     jarak = max(1, int(round(fs / HR_BAND_HZ[1])))
+    if f0 and relatif:
+        jarak = max(jarak, int(round(relatif * fs / f0)))
     # Prominence relatif terhadap sebaran sinyal agar tidak bergantung satuan BVP/rPPG.
     p, _ = find_peaks(x, distance=jarak, prominence=0.3 * float(np.std(x)))
     return p
@@ -173,13 +217,14 @@ class HasilJendela:
 def deteksi_puncak(x: np.ndarray, fs: float, s: SetelanHRV) -> tuple[np.ndarray, float]:
     """(waktu puncak dalam detik, laju sampel tempat puncak dicari)."""
     y = filter_pulsa(x, fs)
+    f0 = frekuensi_dominan(y, fs) if s.jarak_relatif_hr else None
     if s.fs_puncak and fs < s.fs_puncak:
         from scipy.interpolate import CubicSpline
 
         t0 = np.arange(y.size) / fs
         tn = np.arange(0.0, t0[-1], 1.0 / s.fs_puncak)
         y, fs = CubicSpline(t0, y)(tn), float(s.fs_puncak)
-    return cari_puncak(y, fs) / fs, fs
+    return cari_puncak(y, fs, f0, s.jarak_relatif_hr) / fs, fs
 
 
 def analisis_jendela(x: np.ndarray, fs: float, s: SetelanHRV) -> HasilJendela:
@@ -205,9 +250,13 @@ def analisis_jendela(x: np.ndarray, fs: float, s: SetelanHRV) -> HasilJendela:
     t2, ibi2 = saring_ibi(t, ibi, s)
     n_artefak = n0 - n_luar - int(ibi2.size)
     if ibi2.size < 3:
-        return HasilJendela(None, "ibi_valid_kurang_dari_3", int(tp.size), n0, n_luar, n_artefak)
+        return HasilJendela(
+            None, "ibi_valid_kurang_dari_3", int(tp.size), n0, n_luar, n_artefak
+        )
     if ibi2.size / n0 < s.min_ibi_valid:
-        alasan = "ibi_di_luar_rentang" if n_luar >= n_artefak else "artefak_median_lokal"
+        alasan = (
+            "ibi_di_luar_rentang" if n_luar >= n_artefak else "artefak_median_lokal"
+        )
         return HasilJendela(None, alasan, int(tp.size), n0, n_luar, n_artefak)
     out = fitur_waktu(ibi2)
     if butuh_frek:
@@ -238,8 +287,15 @@ def setelan_untuk(panjang_s: float, cfg: dict | None = None, **ganti) -> Setelan
     min_lf = float(h["min_lf_s"])
     fitur = tuple(f for f in h["fitur"] if f in FITUR_WAKTU or panjang_s >= min_lf)
     return SetelanHRV(
-        ibi_min_ms=float(h["ibi_min_ms"]), ibi_maks_ms=float(h["ibi_maks_ms"]),
-        ambang_lokal=float(h["ambang_lokal"]), min_ibi_valid=float(h["min_ibi_valid"]),
-        min_lf_s=min_lf, fs_puncak=None if h.get("fs_puncak") is None else float(h["fs_puncak"]),
-        metode_frekuensi=h["metode_frekuensi"], fitur=fitur,
+        ibi_min_ms=float(h["ibi_min_ms"]),
+        ibi_maks_ms=float(h["ibi_maks_ms"]),
+        ambang_lokal=float(h["ambang_lokal"]),
+        min_ibi_valid=float(h["min_ibi_valid"]),
+        min_lf_s=min_lf,
+        fs_puncak=None if h.get("fs_puncak") is None else float(h["fs_puncak"]),
+        metode_frekuensi=h["metode_frekuensi"],
+        fitur=fitur,
+        jarak_relatif_hr=None
+        if h.get("jarak_relatif_hr") is None
+        else float(h["jarak_relatif_hr"]),
     )

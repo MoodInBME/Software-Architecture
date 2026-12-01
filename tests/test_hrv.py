@@ -113,3 +113,47 @@ def test_interpolasi_256hz_mengurangi_galat_kuantisasi():
     tanpa = H.fitur_jendela(x, FS, H.SetelanHRV(fs_puncak=None))
     dengan = H.fitur_jendela(x, FS, H.SetelanHRV(fs_puncak=256.0))
     assert abs(dengan["rmssd"] - acuan) < abs(tanpa["rmssd"] - acuan)
+
+
+def _pulsa_dikrotik(ibi_ms: np.ndarray, fs: float = FS, tinggi: float = 0.7) -> np.ndarray:
+    """Pulsa dengan gelombang kedua setinggi ``tinggi`` pada 0,4 periode sesudah puncak sistolik."""
+    t_puncak = np.cumsum(np.r_[0.5, ibi_ms / 1000.0])
+    n = int((t_puncak[-1] + 0.5) * fs)
+    t = np.arange(n) / fs
+    x = np.zeros(n)
+    for tp, ibi in zip(t_puncak, np.r_[ibi_ms, ibi_ms[-1]] / 1000.0):
+        x += np.exp(-0.5 * ((t - tp) / 0.06) ** 2)
+        x += tinggi * np.exp(-0.5 * ((t - tp - 0.4 * ibi) / 0.06) ** 2)
+    return x
+
+
+def test_jarak_relatif_hr_menolak_gelombang_dikrotik():
+    x = _pulsa_dikrotik(np.full(80, 1000.0))
+    mati = H.analisis_jendela(x, FS, H.SetelanHRV())
+    nyala = H.analisis_jendela(x, FS, H.SetelanHRV(jarak_relatif_hr=0.6))
+    # Tanpa opsi, gelombang kedua ikut terhitung sehingga jumlah puncak hampir dua kali lipat.
+    assert mati.n_puncak > 1.5 * nyala.n_puncak
+    assert nyala.valid and abs(nyala.fitur["mean_hr"] - 60.0) < 1.5
+
+
+def test_jarak_relatif_hr_tidak_mengubah_pulsa_bersih():
+    x = pulsa(ibi_bermodulasi(60, a_hf=40))
+    a = H.fitur_jendela(x, FS, H.SetelanHRV())
+    b = H.fitur_jendela(x, FS, H.SetelanHRV(jarak_relatif_hr=0.6))
+    assert a is not None and b is not None
+    assert abs(a["mean_nn"] - b["mean_nn"]) < 1.0 and abs(a["rmssd"] - b["rmssd"]) < 1.0
+
+
+def test_jarak_relatif_hr_rentang_dan_config():
+    with pytest.raises(ValueError, match="jarak_relatif_hr"):
+        H.SetelanHRV(jarak_relatif_hr=1.2)
+    assert H.setelan_untuk(60.0).jarak_relatif_hr is None
+    assert H.setelan_untuk(60.0, jarak_relatif_hr=0.6).jarak_relatif_hr == 0.6
+    assert abs(H.frekuensi_dominan(pulsa(np.full(70, 800.0)), FS) - 1.25) < 0.07
+
+
+def test_frekuensi_dominan_memilih_fundamental_saat_harmonik_lebih_kuat():
+    x = H.filter_pulsa(_pulsa_dikrotik(np.full(80, 1000.0)), FS)
+    assert abs(H.frekuensi_dominan(x, FS) - 1.0) < 0.07
+    # HR 120 bpm tanpa gelombang kedua: setengahnya (1 Hz) tidak berdaya, tetap 2 Hz.
+    assert abs(H.frekuensi_dominan(H.filter_pulsa(pulsa(np.full(140, 500.0)), FS), FS) - 2.0) < 0.07

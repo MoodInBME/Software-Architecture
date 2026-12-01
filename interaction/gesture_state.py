@@ -2,7 +2,7 @@
 
 Masukan per frame: titik sendi tangan (21, 2) dalam koordinat gambar [0, 1] atau
 None bila tidak ada tangan, skor deteksi, dan cap waktu monoton (detik). Keluaran:
-daftar peristiwa dengan jenis sesuai kontrak IPC 2.0.0 (``pointer``, ``select``,
+daftar peristiwa dengan jenis sesuai kontrak IPC 2.x (``pointer``, ``select``,
 ``back``, ``hand_lost``). Peristiwa diubah menjadi ``GestureEvent`` oleh pemanggil.
 
 Aturan:
@@ -22,7 +22,7 @@ Zoom (RANCANGAN, bawaan mati, menunggu keputusan Calon Dosen Pembimbing 1): bila
 ``zoom_aktif``, ``select`` dikirim saat cubit DILEPAS tanpa gerakan, sedangkan cubit
 yang ditahan lalu digeser vertikal lebih dari ``zoom_ambang`` (dalam satuan layar)
 menghasilkan peristiwa ``zoom`` dengan ``nilai`` = faktor skala relatif terhadap awal
-cubit (geser ke atas memperbesar). ``zoom`` belum ada di kontrak IPC 2.0.0, sehingga
+cubit (geser ke atas memperbesar). ``zoom`` belum ada di kontrak IPC 2.x, sehingga
 ``PenomorPeristiwa`` menolaknya; peristiwa ini hanya dipakai lokal di demo.
 """
 
@@ -34,7 +34,7 @@ from communication import topics
 from interaction.gesture_features import posisi_kursor, rasio_cubit, telapak_terbuka
 from interaction.one_euro import OneEuro2D
 
-GESTURE_ZOOM = "zoom"  # rancangan; bukan bagian kontrak IPC 2.0.0
+GESTURE_ZOOM = "zoom"  # rancangan; bukan bagian kontrak IPC 2.x
 
 DIAM = "diam"
 MENUNJUK = "menunjuk"
@@ -197,7 +197,7 @@ class MesinGestur:
 
 
 class PenomorPeristiwa:
-    """Mengubah PeristiwaGestur menjadi GestureEvent kontrak 2.0.0 dengan ``seq`` naik."""
+    """Mengubah PeristiwaGestur menjadi GestureEvent kontrak 2.x dengan ``seq`` naik."""
 
     def __init__(self, session_id: str, mulai: int = 0):
         self.session_id = session_id
@@ -207,7 +207,7 @@ class PenomorPeristiwa:
         from communication.contracts import GestureEvent
 
         if p.gesture not in topics.GESTURES:
-            raise ValueError(f"Peristiwa {p.gesture!r} tidak ada di kontrak IPC 2.0.0; tidak dikirim lewat MQTT")
+            raise ValueError(f"Peristiwa {p.gesture!r} tidak ada di kontrak IPC 2.x; tidak dikirim lewat MQTT")
         ev = GestureEvent(
             session_id=self.session_id,
             seq=self.seq,

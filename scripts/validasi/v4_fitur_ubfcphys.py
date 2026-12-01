@@ -17,7 +17,12 @@ cukup untuk dua jendela 60 s, satu jendela 90 s, dan nol jendela 120 s.
 ``--banding-interpolasi`` menjalankan tiap konfigurasi dua kali (puncak pada 64 Hz asli dan
 sesudah interpolasi kubik ke fs_puncak) agar jumlah jendela valid bisa dibandingkan.
 
+``--banding-jarak 0.6`` menambah varian dengan jarak minimum antarpuncak 0,6 kali periode HR
+dominan jendela (``hrv.jarak_relatif_hr``), tanpa mengubah config. Berkas varian itu berakhiran
+``_jarak0.6``.
+
     python -m scripts.validasi.v4_fitur_ubfcphys --banding-interpolasi
+    python -m scripts.validasi.v4_fitur_ubfcphys --banding-jarak 0.6
 
 Keluaran di <runs>/v4: CSV per konfigurasi dan v4_fitur_ringkasan.json (jumlah valid dan alasan
 penolakan per kelas dan per subjek).
@@ -168,6 +173,12 @@ def main():
     ap.add_argument("--sumber", nargs="+", default=["bvp"], choices=("bvp", "rppg"))
     ap.add_argument("--baseline", choices=("tanpa", "t1_awal"), default="t1_awal")
     ap.add_argument("--banding-interpolasi", action="store_true")
+    ap.add_argument(
+        "--banding-jarak",
+        type=float,
+        metavar="R",
+        help="tambah varian jarak puncak R x periode HR (mis. 0.6)",
+    )
     args = ap.parse_args()
     periksa_isi(args, "akar", "keluaran")
 
@@ -188,6 +199,11 @@ def main():
             )
         ]
     )
+    if args.banding_jarak is not None:
+        varian += [
+            (f"{n}_jarak{args.banding_jarak:g}", {**g, "jarak_relatif_hr": args.banding_jarak})
+            for n, g in varian
+        ]
     lap = {
         "lingkungan": info_lingkungan(),
         "subjek": pil,

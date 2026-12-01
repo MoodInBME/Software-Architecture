@@ -11,7 +11,7 @@ Panduan ini membuat venv `.venv-gpu` dengan Python 3.12 di laptop Windows dengan
 ## Langkah pemasangan
 
 ```powershell
-Set-Location C:\Users\Jeremia\GEMASTIK\MoodIn_Software
+Set-Location C:\Users\Jeremia\MoodIn\MoodIn_Software
 py -3.12 -m venv .venv-gpu
 .\.venv-gpu\Scripts\python.exe -m pip install --upgrade pip
 
@@ -98,8 +98,26 @@ Windows memakai _spawn_ untuk proses pekerja. Jalankan skrip lewat `python -m ..
 Bila beberapa jebakan terjadi sekaligus, membuat ulang venv lebih cepat daripada memperbaikinya satu per satu. Folder `.venv-gpu` ada di `.gitignore` dan tidak pernah di-commit.
 
 ```powershell
-Set-Location C:\Users\Jeremia\GEMASTIK\MoodIn_Software
+Set-Location C:\Users\Jeremia\MoodIn\MoodIn_Software
 Remove-Item -Recurse -Force .venv-gpu
 ```
 
 Lalu ulangi bagian "Langkah pemasangan". Wheel torch biasanya masih ada di cache pip sehingga tidak diunduh ulang.
+
+## Setelah folder induk dipindah atau diganti nama
+
+Venv Windows menyimpan jalur absolut di tiga tempat: `pyvenv.cfg` (baris `command`, hanya catatan), `Scripts\activate.bat` dan `Scripts\activate`, serta baris `#!` di dalam setiap peluncur `Scripts\*.exe` (`pip.exe`, `pytest.exe`, dan seterusnya). Setelah folder induk diganti nama, `python.exe -m ...` tetap jalan karena tidak membaca jalur itu, tetapi `pip.exe`, `pytest.exe`, dan `activate.bat` menunjuk ke folder lama dan gagal.
+
+Repo ini tidak dipasang sebagai paket. `pyproject.toml` hanya berisi konfigurasi pytest dan `pythonpath = ["."]`, jadi `pip install -e .` memang ditolak setuptools ("Multiple top-level packages discovered in a flat-layout") dan tidak perlu dijalankan. Modul dipanggil dengan `python -m` dari akar repo.
+
+Perbaikan tanpa mengunduh ulang torch:
+
+```powershell
+Set-Location C:\Users\Jeremia\MoodIn\MoodIn_Software
+# Tulis ulang activate.* dan python.exe venv dengan jalur baru; site-packages tidak disentuh.
+py -3.12 -m venv --upgrade .venv-gpu
+# Peluncur .exe hanya dibuat ulang saat paketnya dipasang ulang.
+.\.venv-gpu\Scripts\python.exe -m pip install --force-reinstall --no-deps pip pytest
+# Sisa peluncur yang masih menunjuk ke jalur lama (abaikan, atau pakai python -m):
+Get-ChildItem .\.venv-gpu\Scripts\*.exe | Where-Object { Select-String -Path $_ -Pattern 'Jeremia\\GEMASTIK' -Quiet } | Select-Object -ExpandProperty Name
+```

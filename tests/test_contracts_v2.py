@@ -1,4 +1,4 @@
-"""Kontrak IPC 2.0.0: field wajib, decision_margin, topik gestur, dan QoS.
+"""Kontrak IPC 2.x: field wajib, decision_margin, topik gestur, dan QoS.
 
 Tidak butuh broker; klien paho diganti objek tiruan.
 """
@@ -36,9 +36,9 @@ def _hasil(**ubah):
 
 
 def test_versi_dan_field_wajib():
-    assert topics.CONTRACT_VERSION == "2.0.0"
+    assert topics.CONTRACT_VERSION == "2.1.0"
     d = json.loads(_hasil().to_json())
-    assert d["schema_version"] == "2.0.0" and d["session_id"] == SID
+    assert d["schema_version"] == "2.1.0" and d["session_id"] == SID
     assert isinstance(d["ts"], int) and d["ts"] > 1_700_000_000_000
     assert "confidence" not in d and "version" not in d
     assert d["decision_margin"] == 0.62 and d["simulated"] is False
@@ -117,7 +117,7 @@ def test_payload_lain_memuat_field_wajib():
         UiCommand(session_id=SID, command="start_session"),
     ):
         d = json.loads(obj.to_json())
-        assert d["schema_version"] == "2.0.0" and isinstance(d["ts"], int)
+        assert d["schema_version"] == "2.1.0" and isinstance(d["ts"], int)
 
 
 def test_tidak_ada_tls_atau_port_8883():

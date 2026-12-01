@@ -1,4 +1,4 @@
-"""Skema payload MQTT MoodIn (kontrak IPC 2.0.0) + validasi.
+"""Skema payload MQTT MoodIn (kontrak IPC 2.1.0) + validasi.
 
 Memakai dataclass murni (tanpa dependensi eksternal). Setiap payload memuat field
 wajib kontrak: ``schema_version``, ``session_id``, dan ``ts`` (epoch milidetik UTC,
@@ -194,6 +194,108 @@ class UiCommand:
         _check_common(self)
         if not isinstance(self.command, str) or not self.command:
             raise ValueError("command wajib berupa string tidak kosong")
+        return self
+
+    def to_json(self):
+        return json.dumps(asdict(self.validate()), ensure_ascii=False)
+
+    @classmethod
+    def from_json(cls, payload):
+        return _from_json(cls, payload)
+
+
+def _angka_atau_none(nama, v, lo=None, hi=None):
+    if v is None:
+        return
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)):
+        raise ValueError(f"{nama} harus angka atau null, dapat {v!r}")
+    if (lo is not None and v < lo) or (hi is not None and v > hi):
+        raise ValueError(f"{nama} di luar [{lo}, {hi}]: {v}")
+
+
+@dataclass(kw_only=True)
+class VoiceRequest:
+    """Payload moodin/voice/request, dari antarmuka ke layanan suara."""
+
+    session_id: str
+    action: str
+    text: Optional[str] = None
+    listen_s: float = 4.0
+    schema_version: str = topics.CONTRACT_VERSION
+    ts: int = field(default_factory=now_ms)
+
+    def validate(self):
+        _check_common(self)
+        if self.action not in topics.VOICE_ACTIONS:
+            raise ValueError(f"action harus salah satu dari {topics.VOICE_ACTIONS}, dapat {self.action!r}")
+        if self.action == topics.VOICE_SAY and not (isinstance(self.text, str) and self.text.strip()):
+            raise ValueError("action say butuh text yang tidak kosong")
+        _angka_atau_none("listen_s", self.listen_s, 0.5, 10.0)
+        return self
+
+    def to_json(self):
+        return json.dumps(asdict(self.validate()), ensure_ascii=False)
+
+    @classmethod
+    def from_json(cls, payload):
+        return _from_json(cls, payload)
+
+
+@dataclass(kw_only=True)
+class VoiceEvent:
+    """Payload moodin/voice/event. Hanya niat; audio dan teks ucapan tidak dikirim."""
+
+    session_id: str
+    intent: str
+    score: float
+    source: str
+    schema_version: str = topics.CONTRACT_VERSION
+    ts: int = field(default_factory=now_ms)
+
+    def validate(self):
+        _check_common(self)
+        if self.intent not in topics.VOICE_INTENTS:
+            raise ValueError(f"intent tidak dikenal: {self.intent!r}")
+        _angka_atau_none("score", self.score, 0.0, 1.0)
+        if not isinstance(self.source, str) or not self.source:
+            raise ValueError("source wajib diisi, mis. google atau simulasi")
+        return self
+
+    def to_json(self):
+        return json.dumps(asdict(self.validate()), ensure_ascii=False)
+
+    @classmethod
+    def from_json(cls, payload):
+        return _from_json(cls, payload)
+
+
+@dataclass(kw_only=True)
+class WeatherCurrent:
+    """Payload moodin/weather/current (retained)."""
+
+    session_id: str
+    temperature_c: Optional[float]
+    humidity_pct: Optional[float]
+    weather_code: Optional[int]
+    condition: str
+    observed_at: int
+    source: str
+    stale: bool = False
+    schema_version: str = topics.CONTRACT_VERSION
+    ts: int = field(default_factory=now_ms)
+
+    def validate(self):
+        _check_common(self)
+        _angka_atau_none("temperature_c", self.temperature_c, -60.0, 70.0)
+        _angka_atau_none("humidity_pct", self.humidity_pct, 0.0, 100.0)
+        if self.weather_code is not None and (
+            isinstance(self.weather_code, bool) or not isinstance(self.weather_code, int)
+        ):
+            raise ValueError(f"weather_code harus integer atau null, dapat {self.weather_code!r}")
+        if isinstance(self.observed_at, bool) or not isinstance(self.observed_at, int):
+            raise ValueError("observed_at harus integer epoch milidetik")
+        if not isinstance(self.condition, str) or not self.condition:
+            raise ValueError("condition wajib diisi")
         return self
 
     def to_json(self):

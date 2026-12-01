@@ -16,39 +16,7 @@ from interaction.gesture_state import (
     SetelanGestur,
 )
 from interaction.one_euro import OneEuro
-
-# ---------------------------------------------------------------- tangan sintetis
-# Satuan tangan: pergelangan di (0, 0), pangkal jari tengah di (0, 1), sumbu y ke atas.
-_MCP = {5: (-0.3, 1.0), 9: (0.0, 1.0), 13: (0.3, 0.95), 17: (0.55, 0.85)}
-
-
-def _jari(mcp, lurus):
-    x, y = _MCP[mcp]
-    if lurus:
-        return [(x, y), (x, y + 0.45), (x, y + 0.75), (x, y + 1.0)]
-    return [(x, y), (x, y + 0.35), (x + 0.02, y + 0.15), (x + 0.02, y - 0.05)]
-
-
-def tangan(
-    jari=(True, True, True, True), ibu_terbuka=True, cubit=None, pusat=(0.5, 0.6), skala=0.12
-):
-    """Titik (21, 2) koordinat gambar [0, 1]. cubit = rasio jarak ujung ibu jari-telunjuk."""
-    pts = [(0.0, 0.0)]
-    if ibu_terbuka:
-        pts += [(-0.35, 0.25), (-0.6, 0.4), (-0.85, 0.5), (-1.15, 0.6)]
-    else:
-        pts += [(-0.3, 0.25), (-0.35, 0.45), (-0.25, 0.55), (-0.1, 0.6)]
-    for k, mcp in enumerate((5, 9, 13, 17)):
-        pts += _jari(mcp, jari[k])
-    a = np.asarray(pts, dtype=np.float64)
-    if cubit is not None:
-        a[6:9] = [(-0.35, 1.4), (-0.5, 1.55), (-0.65, 1.45)]  # telunjuk menekuk ke depan
-        a[4] = a[8] + np.array([-cubit, 0.0])
-    img = np.empty_like(a)
-    img[:, 0] = pusat[0] + skala * a[:, 0]
-    img[:, 1] = pusat[1] - skala * a[:, 1]
-    return img
-
+from interaction.tangan_sintetis import tangan
 
 TELAPAK = tangan()
 TUNJUK = tangan(jari=(True, False, False, False), ibu_terbuka=False)

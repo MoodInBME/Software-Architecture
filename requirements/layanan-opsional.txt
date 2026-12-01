@@ -1,0 +1,6 @@
+# Paket untuk layanan suara mode google (layanan/suara.py). Tidak dibutuhkan untuk mode simulasi.
+# Versi belum diuji di Jetson; kunci setelah uji M3.
+#   python -m pip install -r requirements/layanan-opsional.txt -c requirements/constraints.txt
+google-cloud-speech>=2.26,<3
+google-cloud-texttospeech>=2.16,<3
+sounddevice>=0.4.6,<1
