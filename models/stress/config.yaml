@@ -15,6 +15,8 @@ hrv:
   # Jarak minimum antarpuncak = pecahan periode HR dominan jendela (mis. 0.6). null = mati,
   # jarak tetap 1/4 detik. Dibandingkan di V4 sebelum dipilih; belum jadi bawaan.
   jarak_relatif_hr: null
+  # Hanya bersama jarak_relatif_hr: f0/2 dipakai hanya bila harmonik ketiganya ada. Belum bawaan.
+  cek_harmonik: false
 
 baseline:
   # Baseline per subjek dari detik awal sesi istirahat; jendela uji tidak tumpang tindih dengannya.

@@ -157,3 +157,27 @@ def test_frekuensi_dominan_memilih_fundamental_saat_harmonik_lebih_kuat():
     assert abs(H.frekuensi_dominan(x, FS) - 1.0) < 0.07
     # HR 120 bpm tanpa gelombang kedua: setengahnya (1 Hz) tidak berdaya, tetap 2 Hz.
     assert abs(H.frekuensi_dominan(H.filter_pulsa(pulsa(np.full(140, 500.0)), FS), FS) - 2.0) < 0.07
+
+
+def _sinus(komponen, fs=64.0, durasi=60.0):
+    t = np.arange(0.0, durasi, 1.0 / fs)
+    return sum(a * np.sin(2 * np.pi * f * t) for f, a in komponen)
+
+
+def test_cek_harmonik_menolak_subharmonik_tanpa_harmonik_ketiga():
+    # Puncak di 1,75 Hz dan energi di 0,875 Hz, tanpa komponen 2,625 Hz: HR asli 105 bpm.
+    y = H.filter_pulsa(_sinus([(1.75, 1.0), (0.875, 0.6)]), 64.0)
+    assert abs(H.frekuensi_dominan(y, 64.0) - 0.875) < 0.07
+    assert abs(H.frekuensi_dominan(y, 64.0, cek_harmonik=True) - 1.75) < 0.07
+
+
+def test_cek_harmonik_menerima_deret_harmonik_lengkap():
+    # Fundamental 0,9 Hz dengan harmonik kedua dominan dan harmonik ketiga ada.
+    y = H.filter_pulsa(_sinus([(0.9, 0.6), (1.8, 1.0), (2.7, 0.3)]), 64.0)
+    assert abs(H.frekuensi_dominan(y, 64.0, cek_harmonik=True) - 0.9) < 0.07
+
+
+def test_cek_harmonik_bawaan_mati():
+    assert H.SetelanHRV().cek_harmonik is False
+    assert H.setelan_untuk(60.0).cek_harmonik is False
+    assert H.setelan_untuk(60.0, jarak_relatif_hr=0.6, cek_harmonik=True).cek_harmonik is True

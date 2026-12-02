@@ -3,6 +3,13 @@
 Kamera:
   * C920 USB lewat V4L2 (``--c920 /dev/video0``), 640x480, MJPG atau YUYV (``--c920-format``).
   * IMX219 CSI lewat GStreamer ``nvarguscamerasrc sensor-id=N`` (``--sensor-id 0`` atau ``1``).
+    Mode sensor dipilih dengan ``--imx219-mode``:
+      - ``1640x1232@30`` (bawaan): binning 2x2 tanpa crop, bidang pandang penuh lensa 120 derajat;
+      - ``1280x720@60``: laju lebih tinggi untuk gestur, tetapi bidang pandang terpotong (crop).
+    Frame diskalakan di nvvidconv ke ``--imx219-lebar`` (bawaan 640) dengan rasio aspek mode
+    sensor, jadi 640x480 untuk 1640x1232 dan 640x360 untuk 1280x720. Daftar mode dari driver
+    perlu dicek sekali di Jetson (log ``GST_ARGUS: ... FrameRate`` saat pipa dibuka); bila mode
+    yang diminta tidak ada, Argus memilih mode terdekat dan FPS terukur akan berbeda.
 
 Setiap kamera dibaca utasnya sendiri; hanya frame terakhir yang dipegang di memori, tidak ada
 frame yang disimpan (ADR-14). Pemrosesan berjalan di utas lain dan selalu mengambil frame
@@ -17,7 +24,7 @@ Tahap yang dijalankan berurutan, masing-masing ``--detik`` detik:
 Beban CPU dihitung dari selisih /proc/stat (seluruh sistem dan per inti) dan dari waktu CPU
 proses ini. Bila tersedia, beban GPU dari sysfs dan suhu dari /sys/class/thermal ikut dicatat.
 
-    python3 scripts/uji_kamera_ganda.py --c920 /dev/video0 --sensor-id 0 --detik 30 \\
+    python3 scripts/uji_kamera_ganda.py --c920 /dev/video0 --sensor-id 0 --imx219-mode 1640x1232@30 --detik 30 \\
         --dlib-model ~/models/shape_predictor_68_face_landmarks.dat \\
         --yunet-model ~/models/face_detection_yunet_2023mar.onnx \\
         --keluaran ~/hasil_uji/kamera_ganda
@@ -44,6 +51,9 @@ if str(_ROOT) not in sys.path:
 from layanan.gestur import pipa_csi  # noqa: E402
 
 TAHAP = ("kamera", "gestur", "landmark", "keduanya")
+# Mode sensor IMX219 yang diuji: (lebar, tinggi, fps). Nilai mengikuti tabel mode driver
+# Jetson untuk IMX219; dicocokkan ulang dengan log GST_ARGUS di perangkat.
+MODE_IMX219 = {"1640x1232@30": (1640, 1232, 30), "1280x720@60": (1280, 720, 60)}
 JALUR_GPU = (
     "/sys/devices/platform/gpu.0/load",
     "/sys/devices/gpu.0/load",
@@ -238,10 +248,19 @@ def buka_c920(dev: str, lebar: int, tinggi: int, fps: int, fmt: str):
     return cap
 
 
-def buka_imx219(sensor_id: int, lebar: int, tinggi: int, fps: int):
+def ukuran_keluaran(mode: str, lebar_keluaran: int) -> tuple[int, int]:
+    """(lebar, tinggi) keluaran nvvidconv dengan rasio aspek mode sensor, tinggi dibulatkan genap."""
+    w, h, _ = MODE_IMX219[mode]
+    tinggi = int(round(lebar_keluaran * h / w / 2.0)) * 2
+    return lebar_keluaran, tinggi
+
+
+def buka_imx219(sensor_id: int, mode: str, lebar_keluaran: int):
     import cv2
 
-    cap = cv2.VideoCapture(pipa_csi(sensor_id, lebar, tinggi, fps), cv2.CAP_GSTREAMER)
+    w, h, fps = MODE_IMX219[mode]
+    pipa = pipa_csi(sensor_id, w, h, fps, keluaran=ukuran_keluaran(mode, lebar_keluaran))
+    cap = cv2.VideoCapture(pipa, cv2.CAP_GSTREAMER)
     if not cap.isOpened():
         raise SystemExit(
             f"IMX219 sensor-id={sensor_id} tidak bisa dibuka. Coba sensor-id lain, dan pastikan "
@@ -379,6 +398,9 @@ def main():
     ap.add_argument("--c920", default="/dev/video0")
     ap.add_argument("--c920-format", default="MJPG", choices=("MJPG", "YUYV"))
     ap.add_argument("--sensor-id", type=int, default=0, choices=(0, 1))
+    ap.add_argument("--imx219-mode", choices=tuple(MODE_IMX219), default="1640x1232@30")
+    ap.add_argument("--imx219-lebar", type=int, default=640, help="lebar frame IMX219 untuk diproses")
+    # Tiga argumen berikut hanya untuk C920; IMX219 memakai --imx219-mode.
     ap.add_argument("--lebar", type=int, default=640)
     ap.add_argument("--tinggi", type=int, default=480)
     ap.add_argument("--fps", type=int, default=30)
@@ -404,7 +426,7 @@ def main():
             buka_c920(args.c920, args.lebar, args.tinggi, args.fps, args.c920_format),
         ),
         "imx219": Kamera(
-            "imx219", buka_imx219(args.sensor_id, args.lebar, args.tinggi, args.fps)
+            "imx219", buka_imx219(args.sensor_id, args.imx219_mode, args.imx219_lebar)
         ),
     }
     lap = {"perangkat": info_perangkat(), "setelan": vars(args), "tahap": []}

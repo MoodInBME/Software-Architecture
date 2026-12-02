@@ -33,6 +33,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/).
 
 ### Ditambahkan
 
+- `models/stress/hrv.py`: opsi `cek_harmonik` (bawaan mati, hanya bersama `jarak_relatif_hr`); f0/2 dipakai sebagai HR dominan hanya bila harmonik ketiganya ada. `v4_fitur_ubfcphys.py` menambah `--cek-harmonik` dan `--panjang`. `scripts/validasi/v2_diagnosa.py` menghitung matriks kebingungan lima kategori dari bobot V2 yang sudah ada tanpa melatih ulang. `scripts/uji_kamera_ganda.py` memilih mode sensor IMX219 (`--imx219-mode 1640x1232@30` atau `1280x720@60`) dan menskalakan frame di nvvidconv; `layanan.gestur.pipa_csi` menerima ukuran keluaran opsional. Usulan workflow CI `.github/workflows/uji.yml` (pytest tanpa data, Python 3.12).
 - Kartu dataset `data/dataset_cards/ubfc-phys.md`. Kartu `pure.md` yang sebelumnya kosong kini berisi.
 - `CHANGELOG.md` dan `docs/arsip-gemastik/README.md`.
 - `.github/readme/`: gambar README (banner, ikon, wajah suasana hati) beserta `KREDIT.md`. **[lintas repo]** Bagian dari Fase B2 di semua repo.

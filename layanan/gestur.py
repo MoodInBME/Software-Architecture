@@ -33,12 +33,24 @@ NAMA = "moodin-sw-gestur"
 PERINTAH_FASE_UKUR = {"start_session", "show_capture"}
 
 
-def pipa_csi(sensor_id: int, lebar: int, tinggi: int, fps: int) -> str:
-    """Pipa GStreamer IMX219 ke appsink BGR; flip-method 0 karena pencerminan diurus MesinGestur."""
+def pipa_csi(
+    sensor_id: int,
+    lebar: int,
+    tinggi: int,
+    fps: int,
+    keluaran: tuple[int, int] | None = None,
+) -> str:
+    """Pipa GStreamer IMX219 ke appsink BGR; flip-method 0 karena pencerminan diurus MesinGestur.
+
+    ``lebar`` x ``tinggi`` @ ``fps`` adalah caps NVMM yang diminta dari Argus, sehingga Argus
+    memilih mode sensor terdekat. ``keluaran`` (lebar, tinggi) menskalakan frame di nvvidconv
+    (GPU/VIC) sebelum masuk ke CPU; None = ukuran sama dengan caps sensor.
+    """
+    skala = "" if keluaran is None else f",width={keluaran[0]},height={keluaran[1]}"
     return (
         f"nvarguscamerasrc sensor-id={sensor_id} ! "
         f"video/x-raw(memory:NVMM),width={lebar},height={tinggi},framerate={fps}/1 ! "
-        "nvvidconv flip-method=0 ! video/x-raw,format=BGRx ! "
+        f"nvvidconv flip-method=0 ! video/x-raw,format=BGRx{skala} ! "
         "videoconvert ! video/x-raw,format=BGR ! appsink drop=1 max-buffers=1"
     )
 

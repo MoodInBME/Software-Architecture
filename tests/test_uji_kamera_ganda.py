@@ -38,3 +38,13 @@ def test_ringkas_beban_dan_laju():
 
 def test_pipa_csi_memakai_sensor_id():
     assert "sensor-id=1" in U.pipa_csi(1, 640, 480, 30)
+
+
+def test_mode_imx219_dan_skala_keluaran():
+    assert U.ukuran_keluaran("1640x1232@30", 640) == (640, 480)
+    assert U.ukuran_keluaran("1280x720@60", 640) == (640, 360)
+    p = U.pipa_csi(0, 1280, 720, 60, keluaran=(640, 360))
+    assert "width=1280,height=720,framerate=60/1" in p
+    assert "format=BGRx,width=640,height=360" in p
+    # Tanpa keluaran: pipa lama tidak berubah (dipakai layanan gestur).
+    assert "format=BGRx !" in U.pipa_csi(0, 640, 480, 30)

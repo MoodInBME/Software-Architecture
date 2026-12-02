@@ -51,6 +51,9 @@ class SetelanHRV:
     # Jarak minimum antarpuncak sebagai pecahan periode HR dominan jendela (mis. 0.6), agar
     # takik dikrotik tidak terhitung sebagai denyut. None = jarak tetap 1/4 detik (HR maks).
     jarak_relatif_hr: float | None = None
+    # Hanya berlaku bersama jarak_relatif_hr. Bila True, f0/2 dipakai sebagai HR dominan hanya
+    # bila deret harmoniknya lengkap (lihat frekuensi_dominan). False = aturan subharmonik lama.
+    cek_harmonik: bool = False
     fitur: tuple[str, ...] = field(default=FITUR_WAKTU)
 
     def __post_init__(self):
@@ -75,10 +78,22 @@ def filter_pulsa(x: np.ndarray, fs: float) -> np.ndarray:
 
 PITA_F0 = (HR_BAND_HZ[0], 3.0)
 RASIO_SUBHARMONIK = 0.2
+# Ambang cek harmonik ditetapkan sebelum dilihat pada data V4, bukan disetel pada jendela uji.
+RASIO_HARMONIK_KETIGA = 0.05
 
 
-def frekuensi_dominan(x: np.ndarray, fs: float, pita=PITA_F0) -> float | None:
-    """Frekuensi puncak PSD Welch di pita denyut (Hz), None bila sinyal terlalu pendek."""
+def frekuensi_dominan(
+    x: np.ndarray, fs: float, pita=PITA_F0, cek_harmonik: bool = False
+) -> float | None:
+    """Frekuensi puncak PSD Welch di pita denyut (Hz), None bila sinyal terlalu pendek.
+
+    Bila puncak PSD tertinggi mungkin harmonik kedua, f0 kandidat = puncak/2 dipakai.
+    Dengan ``cek_harmonik``, kandidat itu juga harus punya energi di 3 x f0 (= 1,5 x puncak)
+    sebesar minimal ``RASIO_HARMONIK_KETIGA`` dari energi di 2 x f0. Gelombang pulsa yang
+    fundamentalnya f0 memberi deret harmonik f0, 2f0, 3f0; energi lain yang kebetulan jatuh
+    di setengah puncak (gerak, napas cepat, kebocoran spektral) tidak punya komponen 3f0.
+    Bila 3 x f0 di luar pita filter, cek dilewati dan aturan lama berlaku.
+    """
     from scipy.signal import welch
 
     n = min(x.size, int(16 * fs))  # resolusi sekitar 0,06 Hz atau 4 bpm
@@ -96,7 +111,12 @@ def frekuensi_dominan(x: np.ndarray, fs: float, pita=PITA_F0) -> float | None:
     if setengah >= pita[0]:
         p_setengah = float(np.interp(setengah, f, p))
         if p_setengah >= RASIO_SUBHARMONIK * float(p[m].max()):
-            return setengah
+            ketiga = 3.0 * setengah
+            if not cek_harmonik or ketiga > HR_BAND_HZ[1]:
+                return setengah
+            p_ketiga = float(np.interp(ketiga, f, p))
+            if p_ketiga >= RASIO_HARMONIK_KETIGA * float(np.interp(f0, f, p)):
+                return setengah
     return f0
 
 
@@ -217,7 +237,7 @@ class HasilJendela:
 def deteksi_puncak(x: np.ndarray, fs: float, s: SetelanHRV) -> tuple[np.ndarray, float]:
     """(waktu puncak dalam detik, laju sampel tempat puncak dicari)."""
     y = filter_pulsa(x, fs)
-    f0 = frekuensi_dominan(y, fs) if s.jarak_relatif_hr else None
+    f0 = frekuensi_dominan(y, fs, cek_harmonik=s.cek_harmonik) if s.jarak_relatif_hr else None
     if s.fs_puncak and fs < s.fs_puncak:
         from scipy.interpolate import CubicSpline
 
@@ -298,4 +318,5 @@ def setelan_untuk(panjang_s: float, cfg: dict | None = None, **ganti) -> Setelan
         jarak_relatif_hr=None
         if h.get("jarak_relatif_hr") is None
         else float(h["jarak_relatif_hr"]),
+        cek_harmonik=bool(h.get("cek_harmonik", False)),
     )
