@@ -15,7 +15,21 @@ keluaran (di luar repo).
 
 Arsitektur dibaca dari ``models/st_gcn_graph_tran/config.yaml`` (rancangan B.3: empat unit,
 tanpa Transformer). ``--arsitektur lama`` memakai susunan enam unit + Transformer untuk
-dibandingkan dengan hasil V2 sebelumnya.
+dibandingkan dengan hasil V2 sebelumnya. Ablasi jumlah unit (A1) dan Transformer (A2):
+
+    u2   64-128, stride [1, 2]
+    u4   sama dengan b3 (64-64-128-128, stride 2 di unit ke-3)
+    u6   64-64-128-128-256-256, stride [1, 1, 2, 1, 2, 1]
+    u9   ST-GCN asli Yan dkk.: 3 x 64, 3 x 128, 3 x 256, stride 2 di unit ke-4 dan ke-7
+    u4t  u4 ditambah Transformer temporal
+
+Semua varian ablasi memakai dropout unit 0,5 seperti b3, sehingga yang berubah hanya jumlah
+unit atau ada tidaknya Transformer. ``lama`` tetap memakai dropout unit 0 seperti run 24 Nov.
+
+``--kurva`` mencatat per epoch: rugi latih, rugi dan CCC valensi-arousal pada lipatan uji.
+Kurva ini hanya untuk melihat jalannya pelatihan; jumlah epoch tetap dan tidak dipilih dari
+kurva. Evaluasi per epoch memakai generator acak sendiri sehingga urutan bilangan acak
+pelatihan sama dengan run tanpa ``--kurva``.
 
 Catatan AFEW-VA: kelas Rileks (v > 0, a < 0 di luar pita Netral) kosong karena datanya,
 bukan karena pemetaan. Pada manifest T90 tidak ada satu pun jendela dengan v > 0 dan
@@ -135,8 +149,10 @@ def evaluasi(model, loader, device, kelas_mayoritas: int | None = None) -> dict:
     return hasil
 
 
-def satu_epoch(model, loader, opt, device) -> None:
+def satu_epoch(model, loader, opt, device) -> float:
+    """Satu epoch pelatihan; mengembalikan rerata rugi per batch (tidak memengaruhi pelatihan)."""
     model.train()
+    total, n = 0.0, 0
     for x, va, has_va, _au, _aum, m in loader:
         keep = has_va > 0
         if keep.sum() < 2:
@@ -146,6 +162,98 @@ def satu_epoch(model, loader, opt, device) -> None:
         opt.zero_grad(set_to_none=True)
         rugi.backward()
         opt.step()
+        total += float(rugi.detach())
+        n += 1
+    return total / n if n else float("nan")
+
+
+def pantau_epoch(model, loader, device) -> dict:
+    """Rugi dan CCC valensi-arousal pada satu loader, tanpa gradien dan tanpa bilangan acak."""
+    from evaluation.affect_metrics import ccc
+
+    model.eval()
+    p_all, t_all = [], []
+    with torch.no_grad():
+        for x, va, has_va, _au, _aum, m in loader:
+            keep = has_va > 0
+            if not keep.any():
+                continue
+            out = model(x[keep].to(device), frame_mask=m[keep].to(device))["va"].float().cpu()
+            p_all.append(out)
+            t_all.append(va[keep].float())
+    p, t = torch.cat(p_all), torch.cat(t_all)
+    return {
+        "rugi_uji": float(rugi_va(p, t)),
+        "ccc_valensi_uji": float(ccc(t[:, 0].numpy(), p[:, 0].clamp(-1, 1).numpy())),
+        "ccc_arousal_uji": float(ccc(t[:, 1].numpy(), p[:, 1].clamp(-1, 1).numpy())),
+    }
+
+
+ABLASI = {
+    "u2": ((64, 128), (1, 2), False),
+    "u4": ((64, 64, 128, 128), (1, 1, 2, 1), False),
+    "u6": ((64, 64, 128, 128, 256, 256), (1, 1, 2, 1, 2, 1), False),
+    "u9": ((64, 64, 64, 128, 128, 128, 256, 256, 256), (1, 1, 1, 2, 1, 1, 2, 1, 1), False),
+    "u4t": ((64, 64, 128, 128), (1, 1, 2, 1), True),
+}
+
+
+def terapkan_arsitektur(cfg: dict, arsitektur: str) -> dict:
+    """Ubah cfg['model'] sesuai pilihan arsitektur; b3 = config.yaml apa adanya."""
+    from models.st_gcn_graph_tran.model import CHANNELS_LAMA, STRIDES_LAMA
+
+    if arsitektur == "lama":
+        cfg["model"].update(
+            channels=list(CHANNELS_LAMA), strides=list(STRIDES_LAMA),
+            use_transformer=True, block_dropout=0.0,
+        )
+    elif arsitektur in ABLASI:
+        ch, st, tr = ABLASI[arsitektur]
+        cfg["model"].update(channels=list(ch), strides=list(st), use_transformer=tr, block_dropout=0.5)
+    elif arsitektur != "b3":
+        raise ValueError(f"arsitektur tidak dikenal: {arsitektur}")
+    return cfg
+
+
+def sidik_lipatan(grup: np.ndarray, te: np.ndarray) -> str:
+    """sha1 dari daftar aktor uji (terurut), untuk membuktikan pembagian lipatan identik antar-run."""
+    import hashlib
+
+    return hashlib.sha1("|".join(sorted(set(map(str, grup[te])))).encode()).hexdigest()[:12]
+
+
+def tulis_csv(path, baris: list[dict]) -> None:
+    import csv
+
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=list(baris[0]))
+        w.writeheader()
+        w.writerows(baris)
+
+
+def gambar_kurva(path, kurva: dict[int, list[dict]], judul: str) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(1, 3, figsize=(15, 4.2))
+    for k, rows in kurva.items():
+        e = [r["epoch"] for r in rows]
+        ax[0].plot(e, [r["rugi_latih"] for r in rows], color=f"C{k}", label=f"lipatan {k} latih")
+        ax[0].plot(e, [r["rugi_uji"] for r in rows], color=f"C{k}", ls="--", label=f"lipatan {k} uji")
+        ax[1].plot(e, [r["ccc_valensi_uji"] for r in rows], color=f"C{k}", label=f"lipatan {k}")
+        ax[2].plot(e, [r["ccc_arousal_uji"] for r in rows], color=f"C{k}", label=f"lipatan {k}")
+    for a, t in zip(ax, ("Rugi (MSE + 1 - CCC)", "CCC valensi, lipatan uji", "CCC arousal, lipatan uji")):
+        a.set_title(t)
+        a.set_xlabel("epoch")
+        a.grid(alpha=0.3)
+    ax[0].legend(fontsize=7, ncol=2)
+    ax[1].legend(fontsize=7)
+    fig.suptitle(judul)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
 
 
 def jalankan(args) -> dict:
@@ -154,7 +262,6 @@ def jalankan(args) -> dict:
     from torch.utils.data import DataLoader, Subset
 
     from data.loaders.affect_landmark_dataset import AffectLandmarkDataset
-    from models.st_gcn_graph_tran.model import CHANNELS_LAMA, STRIDES_LAMA
     from models.st_gcn_graph_tran.mood_rules import MOOD_GAP_ID
     from models.st_gcn_graph_tran.train import build_model, uraian_arsitektur
 
@@ -162,11 +269,8 @@ def jalankan(args) -> dict:
     with open(REPO / "models/st_gcn_graph_tran/config.yaml", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
     cfg["model"]["head_type"] = "va"
-    if getattr(args, "arsitektur", "b3") == "lama":
-        cfg["model"].update(
-            channels=list(CHANNELS_LAMA), strides=list(STRIDES_LAMA),
-            use_transformer=True, block_dropout=0.0,
-        )
+    ars = getattr(args, "arsitektur", "b3")
+    terapkan_arsitektur(cfg, ars)
     cfg["data"]["window_frames"] = args.T
     device = torch.device(
         "cuda" if torch.cuda.is_available() and not args.cpu else "cpu"
@@ -189,7 +293,7 @@ def jalankan(args) -> dict:
         ],
         dtype=np.float64,
     )
-    hasil = []
+    hasil, kurva = [], {}
     for k, (tr, te) in enumerate(
         GroupKFold(n_splits=args.lipatan).split(np.zeros(len(ds)), groups=grup)
     ):
@@ -210,10 +314,25 @@ def jalankan(args) -> dict:
         )
         if device.type == "cuda":
             torch.cuda.reset_peak_memory_stats()
+        # Loader pantau punya generator sendiri: membuat iterator DataLoader mengambil satu
+        # bilangan dari generatornya, dan tanpa generator itu diambil dari RNG global yang juga
+        # dipakai dropout, sehingga hasil latih akan berbeda dari run tanpa --kurva.
+        dl_pantau = DataLoader(
+            Subset(ds, te), batch_size=args.batch, shuffle=False, num_workers=0,
+            generator=torch.Generator().manual_seed(0),
+        )
         t0 = time.perf_counter()
-        for _ in range(args.epoch):
-            satu_epoch(model, dl_tr, opt, device)
-        detik = time.perf_counter() - t0
+        baris_kurva, detik_pantau = [], 0.0
+        for ep in range(args.epoch):
+            rugi_latih = satu_epoch(model, dl_tr, opt, device)
+            if getattr(args, "kurva", False):
+                a = time.perf_counter()
+                baris_kurva.append({"epoch": ep + 1, "rugi_latih": rugi_latih, **pantau_epoch(model, dl_pantau, device)})
+                detik_pantau += time.perf_counter() - a
+        detik = time.perf_counter() - t0 - detik_pantau
+        if baris_kurva:
+            kurva[k] = baris_kurva
+            tulis_csv(folder / f"kurva_T{args.T}_{ars}_lipatan{k}.csv", baris_kurva)
         va_tr = va_semua[tr]
         lab_tr = label_mood(va_tr[~np.isnan(va_tr).any(axis=1)])
         lab_tr = lab_tr[lab_tr != MOOD_GAP_ID]
@@ -223,6 +342,7 @@ def jalankan(args) -> dict:
             {
                 "lipatan": k,
                 "aktor_uji": int(len(set(grup[te]))),
+                "sidik_aktor_uji": sidik_lipatan(grup, te),
                 "detik_latih": round(detik, 1),
                 "vram_puncak_mb": round(torch.cuda.max_memory_allocated() / 2**20, 1)
                 if device.type == "cuda"
@@ -231,7 +351,7 @@ def jalankan(args) -> dict:
         )
         torch.save(
             {"model": model.state_dict(), "T": args.T, "lipatan": k},
-            folder / f"stgcn_va_T{args.T}_{getattr(args, 'arsitektur', 'b3')}_lipatan{k}.pt",
+            folder / f"stgcn_va_T{args.T}_{ars}_lipatan{k}.pt",
         )
         hasil.append(r)
         print(r)
@@ -259,7 +379,12 @@ def jalankan(args) -> dict:
         "per_lipatan": hasil,
         "ringkasan": ringkas,
     }
-    tulis_json(folder / f"v2_T{args.T}_{getattr(args, 'arsitektur', 'b3')}_ringkasan.json", lap)
+    tulis_json(folder / f"v2_T{args.T}_{ars}_ringkasan.json", lap)
+    kolom = ("lipatan", "aktor_uji", "sidik_aktor_uji", "n_jendela", "ccc_valensi", "ccc_arousal",
+             "akurasi_5_kelas", "f1_makro", "akurasi_seimbang", "detik_latih", "vram_puncak_mb")
+    tulis_csv(folder / f"v2_T{args.T}_{ars}_per_lipatan.csv", [{c: h.get(c) for c in kolom} for h in hasil])
+    if kurva:
+        gambar_kurva(folder / f"kurva_T{args.T}_{ars}.png", kurva, f"V2 AFEW-VA T{args.T} {lap['arsitektur']}")
     return lap
 
 
@@ -277,9 +402,11 @@ def main():
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--cpu", action="store_true")
     ap.add_argument(
-        "--arsitektur", choices=("b3", "lama"), default="b3",
-        help="b3 = config.yaml (4 unit, tanpa Transformer); lama = 6 unit + Transformer",
+        "--arsitektur", choices=("b3", "lama", *ABLASI), default="b3",
+        help="b3 = config.yaml (4 unit, tanpa Transformer); lama = 6 unit + Transformer; "
+        "u2/u4/u6/u9/u4t = ablasi (lihat docstring)",
     )
+    ap.add_argument("--kurva", action="store_true", help="catat kurva per epoch (CSV dan PNG)")
     args = ap.parse_args()
     args.manifest = args.manifest or bawaan("runs", "prepared", f"afew-va-T{args.T}", "manifest.json")
     args.keluaran = args.keluaran or bawaan("runs", "v2_b3", f"T{args.T}")

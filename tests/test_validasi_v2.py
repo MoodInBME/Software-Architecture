@@ -80,3 +80,46 @@ def test_metrik_kelas_hanya_kelas_yang_hadir():
     dasar = metrik_kelas(lab, np.zeros_like(lab))
     assert np.isclose(dasar["akurasi_seimbang"], 1 / 3)
     assert metrik_kelas(np.array([], int), np.array([], int))["f1_makro"] is None
+
+
+def _args(man, out, **ganti):
+    a = dict(manifest=str(man), T=48, keluaran=str(out), lipatan=3, epoch=2, batch=4,
+             lr=1e-3, seed=42, cpu=True, arsitektur="b3", kurva=False)
+    a.update(ganti)
+    return argparse.Namespace(**a)
+
+
+def test_kurva_tidak_mengubah_hasil_latih(tmp_path):
+    # Pencatat kurva tidak boleh menggeser RNG pelatihan: hasil akhir harus identik.
+    man = _siapkan(tmp_path / "prep")
+    a = jalankan(_args(man, tmp_path / "a"))
+    b = jalankan(_args(man, tmp_path / "b", kurva=True))
+    for x, y in zip(a["per_lipatan"], b["per_lipatan"]):
+        assert x["ccc_valensi"] == y["ccc_valensi"] and x["ccc_arousal"] == y["ccc_arousal"]
+        assert x["sidik_aktor_uji"] == y["sidik_aktor_uji"]
+    assert (tmp_path / "b" / "kurva_T48_b3.png").exists()
+    baris = (tmp_path / "b" / "kurva_T48_b3_lipatan0.csv").read_text().splitlines()
+    assert baris[0].startswith("epoch,rugi_latih,rugi_uji,ccc_valensi_uji,ccc_arousal_uji")
+    assert len(baris) == 3  # judul + 2 epoch
+    assert (tmp_path / "b" / "v2_T48_b3_per_lipatan.csv").exists()
+
+
+def test_konfigurasi_ablasi_jumlah_unit_dan_transformer():
+    import yaml
+
+    from models.st_gcn_graph_tran.train import build_model
+    from scripts.validasi._umum import REPO
+    from scripts.validasi.v2_afew_stgcn import ABLASI, terapkan_arsitektur
+
+    def cfg_untuk(ars):
+        cfg = yaml.safe_load((REPO / "models/st_gcn_graph_tran/config.yaml").read_text(encoding="utf-8"))
+        cfg["model"]["head_type"] = "va"
+        return terapkan_arsitektur(cfg, ars)
+
+    def n_param(ars):
+        return sum(p.numel() for p in build_model(cfg_untuk(ars)).parameters())
+
+    assert n_param("u4") == n_param("b3") == 483730
+    assert n_param("u2") < n_param("u4") < n_param("u6") < n_param("u9")
+    assert n_param("u4t") > n_param("u4")
+    assert len(cfg_untuk("u9")["model"]["channels"]) == 9 and set(ABLASI) == {"u2", "u4", "u6", "u9", "u4t"}
