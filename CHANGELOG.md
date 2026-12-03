@@ -8,6 +8,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/).
 
 ### Diubah
 
+- `check_power.sh`: `in1` (VDD_IN) dijelaskan sebagai rel masuk modul; tafsiran lama "5 V berarti USB-C" dihapus.
 - `README.md` ditulis ulang untuk fase TA: ruang lingkup per jalur, cara menjalankan, tabel dataset, "Asal kode", dan rujukan.
 - `data/dataset_cards/ubfc-rppg.md` diberi status pada fase TA.
 - `data/dataset_cards/label-harmonization.md` dan `models/st_gcn_graph_tran/README.md` diberi catatan bahwa isinya versi era GEMASTIK.
@@ -33,6 +34,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/).
 
 ### Ditambahkan
 
+- `scripts/cek_jetson.sh`: laporan keadaan Jetson (L4T, CUDA, TensorRT, mode daya, kamera, layar, broker, paket Python) tanpa mengubah sistem. `scripts/pratinjau_kamera.sh`: pratinjau IMX477, IMX219, dan C920 disusun vertikal untuk layar potret, tanpa menyimpan frame. `requirements/jetson-layanan.txt`: paket pip layanan di Jetson (NumPy 1.x, ONNX Runtime, paho-mqtt), tanpa `opencv-python` dan torch. **[lintas repo]** Hardware-Connections `docs/runbook-jetson.md`.
+- `layanan/inferensi.py`: layanan uji pendahuluan (mode `sim` bawaan, mode `nyata`: kamera, YuNet + dlib, ST-GCN ONNX, CHROM) dengan gerbang mutu wajah terlacak dan SNR pulsa; ambang sementara. `communication/contracts.py`: field usulan 2.2.0 `quality_passed`, `face_tracked_ratio`, `pulse_snr_db` (hanya ditulis bila diisi). `data/preprocessing/roi68.py`: ROI pipi dari 68 titik. `scripts/validasi/v2_afew_stgcn.py`: `--kurva` (CSV per lipatan dan PNG) dan ablasi `u2`, `u4`, `u6`, `u9`, `u4t`. `scripts/validasi/v6_kuantisasi.py`: ONNX FP32, FP16, INT8 dinamis. `scripts/bench_jetson.py`, `scripts/e2e_putar_ulang.py` dan rekaman `tests/data/`. `requirements/ekspor-opsional.txt` (onnxconverter-common). Layanan suara kini bawaan `simulasi`. **[lintas repo]** MoodIn-master ADR-18; Interface-App gerbang mutu; Hardware-Connections runbook Jetson.
 - `models/stress/hrv.py`: opsi `cek_harmonik` (bawaan mati, hanya bersama `jarak_relatif_hr`); f0/2 dipakai sebagai HR dominan hanya bila harmonik ketiganya ada. `v4_fitur_ubfcphys.py` menambah `--cek-harmonik` dan `--panjang`. `scripts/validasi/v2_diagnosa.py` menghitung matriks kebingungan lima kategori dari bobot V2 yang sudah ada tanpa melatih ulang. `scripts/uji_kamera_ganda.py` memilih mode sensor IMX219 (`--imx219-mode 1640x1232@30` atau `1280x720@60`) dan menskalakan frame di nvvidconv; `layanan.gestur.pipa_csi` menerima ukuran keluaran opsional. Usulan workflow CI `.github/workflows/uji.yml` (pytest tanpa data, Python 3.12).
 - Kartu dataset `data/dataset_cards/ubfc-phys.md`. Kartu `pure.md` yang sebelumnya kosong kini berisi.
 - `CHANGELOG.md` dan `docs/arsip-gemastik/README.md`.

@@ -53,8 +53,10 @@ if [ "$FOUND" = "0" ]; then
 fi
 echo
 echo "  Satuan: in*_input dalam mV, curr*_input dalam mA."
-echo "  in1 mendekati 19000 mV -> barrel jack 19 V, arus rendah, aman."
-echo "  in1 mendekati  5000 mV -> USB-C 5 V, 18 W berarti 3,6 A, MELEBIHI 3 A."
+echo "  in1 (VDD_IN) adalah tegangan rel masuk MODUL, bukan tegangan adaptor."
+echo "  Pada devkit Orin Nano, adaptor 19 V masuk ke papan pembawa yang menurunkannya,"
+echo "  jadi in1 sekitar 5000 mV adalah normal dan tidak berarti daya dari USB-C."
+echo "  Daya modul = in1 x curr1 (mW = mV x mA / 1000). [verifikasi: skema papan pembawa]"
 
 echo
 echo "===== 5. Daya masuk dari log tegrastats ====="

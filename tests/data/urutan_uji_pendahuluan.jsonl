@@ -1,0 +1,7 @@
+{"jeda_s": 0.0, "topik": "moodin/weather/current", "retain": true, "isi": {"temperature_c": 30.5, "humidity_pct": 71, "weather_code": 1101, "condition": "Berawan sebagian", "observed_at": 1796094000000, "source": "simulasi", "stale": false}}
+{"jeda_s": 0.3, "topik": "moodin/gesture/event", "qos": 0, "isi": {"seq": 1, "gesture": "pointer", "x": 0.5, "y": 0.68, "score": 0.9}}
+{"jeda_s": 0.2, "topik": "moodin/gesture/event", "qos": 1, "isi": {"seq": 2, "gesture": "select", "x": 0.5, "y": 0.68, "score": 0.9}}
+{"jeda_s": 0.2, "topik": "moodin/voice/request", "isi": {"action": "listen", "text": null, "listen_s": 4.0}}
+{"jeda_s": 0.5, "topik": "moodin/voice/event", "isi": {"intent": "mulai_sesi", "score": 1.0, "source": "simulasi"}}
+{"jeda_s": 0.2, "topik": "moodin/ui/command", "isi": {"command": "start_session", "params": {}}}
+{"jeda_s": 1.0, "topik": "moodin/gesture/event", "qos": 1, "isi": {"seq": 3, "gesture": "hand_lost", "x": null, "y": null, "score": 0.0}}

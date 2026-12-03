@@ -43,6 +43,11 @@ def _check_common(obj) -> None:
         raise ValueError(f"ts harus integer epoch milidetik, dapat {obj.ts!r}")
 
 
+# Field usulan 2.2.0 (ADR-18) di inference/result; pesan 2.1.0 tidak memuatnya.
+VERSI_USULAN = "2.2.0"
+USULAN_2_2_0 = ("quality_passed", "face_tracked_ratio", "pulse_snr_db")
+
+
 def _from_json(cls, payload):
     d = json.loads(payload)
     known = {k: d[k] for k in cls.__dataclass_fields__ if k in d}
@@ -63,11 +68,21 @@ class InferenceResult:
     hrv_ms: Optional[float] = None
     physio_used: bool = False
     simulated: bool = False
+    # Usulan kontrak 2.2.0 (ADR-18, Diusulkan): gerbang mutu sesi. Hanya ditulis bila diisi,
+    # dan pesan yang memuatnya bertanda schema_version 2.2.0.
+    quality_passed: Optional[bool] = None
+    face_tracked_ratio: Optional[float] = None
+    pulse_snr_db: Optional[float] = None
     schema_version: str = topics.CONTRACT_VERSION
     ts: int = field(default_factory=now_ms)
 
     def validate(self):
         _check_common(self)
+        if self.face_tracked_ratio is not None and not 0.0 <= float(self.face_tracked_ratio) <= 1.0:
+            raise ValueError(f"face_tracked_ratio harus di [0, 1], dapat {self.face_tracked_ratio}")
+        if self.quality_passed is False and (self.physio_used or self.heart_rate_bpm is not None):
+            # Sesi yang gagal gerbang mutu tidak boleh membawa angka yang bisa terbaca sebagai hasil.
+            raise ValueError("quality_passed false tidak boleh disertai HR atau physio_used")
         if not (0 <= int(self.mood_id) <= 4):
             raise ValueError(f"mood_id di luar 0..4: {self.mood_id}")
         m = float(self.decision_margin)
@@ -82,7 +97,14 @@ class InferenceResult:
         return self
 
     def to_json(self):
-        return json.dumps(asdict(self.validate()), ensure_ascii=False)
+        d = asdict(self.validate())
+        usulan = [k for k in USULAN_2_2_0 if d[k] is not None]
+        for k in USULAN_2_2_0:
+            if d[k] is None:
+                del d[k]
+        if usulan:
+            d["schema_version"] = VERSI_USULAN
+        return json.dumps(d, ensure_ascii=False)
 
     @classmethod
     def from_json(cls, payload):

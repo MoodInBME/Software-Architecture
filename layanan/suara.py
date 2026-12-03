@@ -1,6 +1,6 @@
 """Layanan suara: perintah suara singkat dan pembacaan teks, lewat moodin/voice/*.
 
-Mode (``--mode`` atau variabel ``MOODIN_SUARA``; bawaan ``mati``):
+Mode (``--mode`` atau variabel ``MOODIN_SUARA``; bawaan ``simulasi``):
   * ``mati``      layanan tidak berjalan; tidak ada mikrofon dan tidak ada permintaan jaringan.
   * ``simulasi``  tanpa mikrofon dan tanpa Google: ``listen`` memakai kalimat dari daftar
                   skrip, ``say`` hanya dicatat panjangnya.
@@ -251,7 +251,7 @@ def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("--mode", choices=MODE, help=f"bawaan dari {ENV_MODE}, atau mati")
+    ap.add_argument("--mode", choices=MODE, help=f"bawaan dari {ENV_MODE}, atau simulasi")
     ap.add_argument(
         "--uji-dengar",
         type=int,
@@ -264,7 +264,8 @@ def main():
     )
     tambah_argumen_broker(ap)
     args = ap.parse_args()
-    mode = mode_dari_env(ENV_MODE, MODE, "mati", args.mode)
+    # Bawaan simulasi (sesi 16): google hanya bila diminta dan kredensial ada (periksa di atas).
+    mode = mode_dari_env(ENV_MODE, MODE, "simulasi", args.mode)
     if mode == "mati":
         log(NAMA, f"mode mati; set {ENV_MODE}=simulasi atau google untuk menyalakan.")
         return

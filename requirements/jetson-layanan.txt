@@ -1,0 +1,22 @@
+# Paket pip untuk layanan uji pendahuluan di Jetson (Ubuntu 24.04, Python 3.12).
+# Dipakai di venv yang dibuat dengan --system-site-packages, sehingga OpenCV (dengan
+# GStreamer), NumPy, dan SciPy berasal dari apt. Langkah lengkap ada di
+# Hardware-Connections docs/runbook-jetson.md.
+#
+#   sudo apt install -y python3-opencv python3-numpy python3-scipy python3-venv
+#   python3 -m venv ~/venv-moodin --system-site-packages
+#   source ~/venv-moodin/bin/activate
+#   python -m pip install -r requirements/jetson-layanan.txt
+#
+# Sengaja TIDAK ada di sini:
+# - opencv-python dan variannya: wheel pip tidak membawa GStreamer dan menutupi OpenCV apt,
+#   sehingga kamera CSI (nvarguscamerasrc) tidak bisa dibuka.
+# - torch: layanan.inferensi, layanan.gestur, dan bench_jetson.py tidak memerlukannya.
+# - dlib: pasang dari apt (python3-dlib) bila tersedia, atau kompilasi lewat pip; lihat runbook.
+# - mediapipe: hanya untuk layanan.gestur mode kamera; samakan versinya dengan venv lama
+#   di Jetson yang sudah terbukti jalan (pip show mediapipe), karena wheel aarch64 tidak
+#   tersedia untuk semua versi.
+
+numpy<2                  # OpenCV dan SciPy apt Ubuntu 24.04 dibangun untuk NumPy 1.x
+onnxruntime>=1.18,<2     # wheel PyPI aarch64: CPU saja; versi GPU untuk Jetson menyusul (runbook bagian 11)
+paho-mqtt==2.1.0
