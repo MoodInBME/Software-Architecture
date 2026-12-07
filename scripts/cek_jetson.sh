@@ -110,6 +110,21 @@ try:
 except ImportError as e:
     masalah(f"cv2 tidak bisa diimpor: {e}")
 
+# Paket yang di Jetson harus berasal dari apt (/usr/lib/python3), bukan pip di venv.
+for nama in ("numpy", "scipy", "cv2"):
+    try:
+        m = importlib.import_module(nama)
+    except ImportError:
+        continue
+    if not str(getattr(m, "__file__", "")).startswith("/usr/lib/python3"):
+        masalah(f"{nama} dimuat dari {m.__file__}, bukan dari apt; hapus dari venv (pip uninstall)")
+for nama in ("jax", "jaxlib"):
+    try:
+        importlib.import_module(nama)
+        masalah(f"{nama} terpasang di venv; tidak dibutuhkan, biasanya ikut mediapipe tanpa --no-deps")
+    except ImportError:
+        pass
+
 for nama in ("scipy", "dlib", "onnxruntime", "paho.mqtt", "mediapipe", "torch"):
     try:
         m = importlib.import_module(nama)

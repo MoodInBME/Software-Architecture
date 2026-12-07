@@ -276,12 +276,35 @@ class LayananInferensi:
         return hasil
 
 
-def prediktor_onnx(path: str):
-    """Fungsi (N, 2, T, 68) -> (N, 2) dari ST-GCN ONNX (batch dinamis dari v6_kuantisasi)."""
+POTONG_ONNX = 8
+PENYEDIA_ONNX = ("TensorrtExecutionProvider", "CUDAExecutionProvider", "CPUExecutionProvider")
+
+
+def prediktor_onnx(path: str, potong: int = POTONG_ONNX):
+    """Fungsi (N, 2, T, 68) -> (N, 2) dari ST-GCN ONNX (batch dinamis dari v6_kuantisasi).
+
+    Satu sesi 60 detik menghasilkan sekitar 115 jendela. Menjalankan semuanya dalam satu batch
+    membuat arena memori CPU ONNX Runtime tumbuh ratusan MB dan tidak dilepas, sehingga di
+    Jetson 8 GB proses bisa dihentikan OOM killer ("Killed"). Karena itu jendela dijalankan per
+    ``potong`` dan arena CPU dimatikan. Penyedia dipilih eksplisit (TensorRT, CUDA, CPU) agar
+    penyedia lain di daftar ONNX Runtime (misalnya Azure) tidak ikut terpilih.
+    """
     import onnxruntime as ort
 
-    sesi = ort.InferenceSession(path, providers=ort.get_available_providers())
-    return lambda x: sesi.run(None, {"masukan": np.ascontiguousarray(x, np.float32)})[0]
+    o = ort.SessionOptions()
+    o.enable_cpu_mem_arena = False
+    tersedia = ort.get_available_providers()
+    sesi = ort.InferenceSession(path, o, providers=[p for p in PENYEDIA_ONNX if p in tersedia])
+
+    def prediksi(x: np.ndarray) -> np.ndarray:
+        x = np.ascontiguousarray(x, np.float32)
+        if len(x) == 0:
+            return np.zeros((0, 2), np.float32)
+        return np.concatenate(
+            [sesi.run(None, {"masukan": x[i : i + potong]})[0] for i in range(0, len(x), potong)]
+        )
+
+    return prediksi
 
 
 class SumberWajahSimulasi:

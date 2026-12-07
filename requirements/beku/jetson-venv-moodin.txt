@@ -1,0 +1,18 @@
+# Lingkungan Jetson venv-moodin: BELUM dibekukan dari perangkat (Jetson tidak terjangkau dari sesi).
+# Ganti isi berkas ini dengan keluaran `python -m pip freeze --local` dari Jetson setelah langkah
+# perbaikan T1a sesi 17 (runbook-jetson.md bagian 3). Sampai saat itu, baris di bawah adalah
+# keadaan yang TERCATAT di laporan cek_jetson 3 Desember 2026 18.31 (sebelum mediapipe dipasang),
+# bukan hasil freeze.
+#
+# Sistem: L4T R39.2.2, Ubuntu 24.04.5, kernel 6.8.12-tegra, CUDA 13.3, TensorRT 11.4
+# (/usr/bin/trtexec v110401), mode daya MAXN_SUPER, Python 3.12.3.
+# Dari apt (lewat --system-site-packages): OpenCV 4.6.0 dengan GStreamer, NumPy 1.26.4,
+# SciPy 1.11.4, matplotlib 3.6.3, attrs 23.2.0.
+#
+# Dari pip di venv (tercatat):
+#   onnxruntime==1.32.0   (penyedia: Azure dan CPU; tanpa CUDA atau TensorRT)
+#   paho-mqtt==2.1.0
+#   flatbuffers==25.12.19
+#   dlib==20.0.1          (dikompilasi dengan MAKEFLAGS=-j2)
+#
+# Terlarang: lihat requirements/jetson-layanan.txt.

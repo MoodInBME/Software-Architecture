@@ -1,5 +1,10 @@
 """DISFA (Mavadati dkk., IEEE Trans. Affective Computing 2013) -> klip landmark berlabel intensitas AU.
 
+Catatan sesi 17 (7 Des 2026): uji pendahuluan DISFA memakai ``scripts/validasi/v7_disfa_landmark.py``
+dan ``v7_disfa_au.py`` (YuNet + dlib 68 titik pada 640 x 480, frame gagal tidak diisi, label AU
+tetangga terdekat). Modul ini (MediaPipe, frame gagal diisi, label diinterpolasi linear) tidak
+dipakai untuk hasil Pra-TA; ``read_au_file`` tetap dipakai V7.
+
 Akses: formulir perjanjian di laman pengelola (Mohammad H. Mahoor, University of Denver).
 DISFA+ memakai perjanjian terpisah dan struktur folder berbeda, sehingga belum dibaca modul
 ini; tambahkan parser setelah README DISFA+ diterima. Data TIDAK boleh masuk repo.

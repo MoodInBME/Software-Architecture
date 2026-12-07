@@ -35,7 +35,9 @@ def normalize_landmarks_seq(seq: np.ndarray, eps: float = 1e-6) -> np.ndarray:
     x = np.asarray(seq, dtype=np.float32)[..., :2].copy()
     if x.ndim != 3 or x.shape[1] != 68:
         raise ValueError(f"Diharapkan (T, 68, 2), dapat {x.shape}")
-    x -= np.nanmean(x, axis=1, keepdims=True)
+    ada = ~np.isnan(x).all(axis=(1, 2))  # frame tanpa landmark sama sekali tetap NaN
+    if ada.any():
+        x[ada] -= np.nanmean(x[ada], axis=1, keepdims=True)
     io = np.linalg.norm(x[:, OUTER_EYE[0]] - x[:, OUTER_EYE[1]], axis=-1)
     x /= (io + eps)[:, None, None]
     return x

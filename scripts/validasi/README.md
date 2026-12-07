@@ -14,6 +14,23 @@ Semua skrip menulis keluaran ke luar repo (bawaan `D:/moodin_runs/`). Lokasi dat
 | `profil_v4.py` | profil data dan gambar EDA ml-pipeline dari CSV fitur V4, satu folder per panjang jendela |
 | `v5_ekspor_onnx.py`, `v5_jetson_trt.sh`, `v5_kalibrasi_int8.py` | ekspor ONNX dan TensorRT di Jetson                                                                                                                |
 | `laporan_padding_afew.py`                                       | jumlah jendela dan persen frame padding AFEW-VA                                                                                                   |
+| `v2_afew_stgcn.py --arsitektur u2\|u4\|u6\|u9\|u4t --seed N --kurva` | ablasi jumlah unit dan Transformer; kurva rugi dan CCC per epoch (CSV, PNG); sidik aktor uji per lipatan untuk membuktikan pembagian identik |
+| `v6_kuantisasi.py` | ekspor ST-GCN ONNX FP32, FP16 (bobot float16, masukan dan keluaran float32), INT8 dinamis; ms CPU dan selisih CCC terhadap FP32 pada satu lipatan; STC-rPPG FP32 dan FP16 bobot acak |
+| `v7_disfa_landmark.py` | DISFA: peta 66 titik bawaan ke 68 titik iBUG (`--indeks`), lalu ekstraksi ulang YuNet + dlib 68 titik pada video kiri 640 x 480; frame gagal dicatat dan tidak diisi |
+| `v7_disfa_au.py` | DISFA: jendela 3 detik (t90 interpolasi trajektori 20 ke 30 Hz, t60 tanpa interpolasi), kepala AU di atas ST-GCN, pembagian per subjek 3 lipatan; ICC(3,1) dan MAE per AU |
+
+## Menjalankan dan lingkungan
+
+Semua perintah dijalankan dari root repo dengan `python -m scripts.validasi.<nama>` di `.venv-gpu` laptop (Python 3.12.7, torch 2.5.1+cu124, CUDA 12.4, OpenCV 4.10.0, dlib-bin 20.0.1, ONNX Runtime 1.18.1; daftar lengkap `requirements/beku/laptop-venv-gpu.txt`). Masukan dibaca dari folder dataset lokal (`config/paths.local.yaml`; DISFA bawaan `D:/DISFA`), keluaran ditulis ke `D:/moodin_runs/<uji>/`. Setiap JSON hasil memuat versi lingkungan dan commit git (`info_lingkungan`).
+
+| Uji | Perintah contoh | Keluaran utama |
+| --- | --- | --- |
+| V2 ablasi | `python -m scripts.validasi.v2_afew_stgcn --T 90 --arsitektur u2 --seed 43 --kurva --keluaran D:/moodin_runs/ablasi_s17/seed43` | `v2_T90_<arsitektur>_ringkasan.json`, `kurva_T90_<arsitektur>.png` |
+| V6 | `python -m scripts.validasi.v6_kuantisasi --tanpa-stcrppg` | `v6_kuantisasi/v6_kuantisasi.json`, berkas `.onnx` |
+| V7 a dan b | `python -m scripts.validasi.v7_disfa_landmark --indeks`, lalu `python -m scripts.validasi.v7_disfa_landmark --proses 6` | `disfa/v7_indeks.json`, PNG indeks (lokal), `disfa/landmark68/SN###.npz`, `disfa/v7_ekstraksi.json` |
+| V7 c dan d | `python -m scripts.validasi.v7_disfa_au --varian t90 t60` | `disfa/v7_au_t90.json`, `disfa/v7_au_t60.json` |
+
+Pelatihan di GPU tidak sepenuhnya deterministik (ISU-137), sehingga angka yang dibandingkan antarkonfigurasi diulang minimal 3 seed sebelum dipakai di naskah.
 
 ## Kandidat landmark pihak ketiga untuk V1
 

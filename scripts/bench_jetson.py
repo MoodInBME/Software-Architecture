@@ -141,6 +141,22 @@ def sesi_onnx(path: str | None):
     return s, s.get_providers()
 
 
+def potong_wajah(rgb: np.ndarray, lm: np.ndarray, min_sisi: int = 8) -> np.ndarray | None:
+    """Potongan wajah dari kotak landmark yang dijepit ke batas frame; None bila tidak layak.
+
+    Landmark dlib bisa berada di luar frame atau NaN saat pelacak lepas; potongan kosong membuat
+    ``cv2.resize`` gagal (``!ssize.empty()``), jadi frame seperti itu dilewati.
+    """
+    if lm is None or not np.isfinite(lm).all():
+        return None
+    h, w = rgb.shape[:2]
+    x0, y0 = np.clip(np.floor(lm.min(axis=0)).astype(int), 0, [w, h])
+    x1, y1 = np.clip(np.ceil(lm.max(axis=0)).astype(int), 0, [w, h])
+    if x1 - x0 < min_sisi or y1 - y0 < min_sisi:
+        return None
+    return rgb[y0:y1, x0:x1]
+
+
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -197,7 +213,7 @@ def main():
     sim = SumberWajahSimulasi() if args.sumber == "sintetis" else None
     lm_buf, rgb_buf, klip = deque(maxlen=90), deque(maxlen=300), deque(maxlen=128)
     teg = Tegrastats()
-    mulai, n, n_wajah = time.monotonic(), 0, 0
+    mulai, n, n_wajah, n_lewat = time.monotonic(), 0, 0, 0
     try:
         while time.monotonic() - mulai < args.detik:
             t0 = time.perf_counter()
@@ -213,15 +229,14 @@ def main():
             else:
                 # Tanpa model dlib: landmark sintetis agar tahap model tetap terukur.
                 lm = sim.frame(time.monotonic())[0] if sim is not None else None
-            if lm is not None:
+            wajah = potong_wajah(rgb, lm) if lm is not None else None
+            if wajah is None:
+                n_lewat += 1  # frame tanpa wajah atau kotak di luar frame: dilewati, tidak diisi
+            else:
                 n_wajah += 1
                 lm_buf.append(lm.astype(np.float32))
                 rgb_buf.append(rerata_rgb_roi68(bgr, lm))
-                x0, y0 = np.clip(lm.min(axis=0).astype(int), 0, None)
-                x1, y1 = lm.max(axis=0).astype(int)
-                wajah = cv2.resize(
-                    rgb[y0 : max(y1, y0 + 1), x0 : max(x1, x0 + 1)], (128, 128)
-                )
+                wajah = cv2.resize(wajah, (128, 128))
                 klip.append(wajah.transpose(2, 0, 1).astype(np.float32) / 255.0)
             n += 1
             if s_stgcn is not None and len(lm_buf) == 90 and n % args.geser == 0:
@@ -255,6 +270,8 @@ def main():
         "frame": n,
         "fps": round(n / durasi, 2) if durasi else 0.0,
         "proporsi_wajah": round(n_wajah / n, 3) if n else 0.0,
+        "persen_frame_berwajah": round(100 * n_wajah / n, 1) if n else 0.0,
+        "frame_dilewati_tanpa_wajah": n_lewat,
         "penyedia_onnx": {"stgcn": prov_stgcn, "stcrppg": prov_rppg},
         "ms": {k: ringkas_ms(v) for k, v in sw.ms.items()},
         "tegrastats": daya,

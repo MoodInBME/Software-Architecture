@@ -182,3 +182,42 @@ def test_suara_bawaan_simulasi(monkeypatch):
 
     monkeypatch.delenv(ENV_MODE, raising=False)
     assert mode_dari_env(ENV_MODE, MODE, "simulasi", None) == "simulasi"
+
+
+def test_prediktor_onnx_bertahap_tanpa_arena(monkeypatch):
+    import onnxruntime as ort
+
+    from layanan import inferensi
+
+    dicatat = {"batch": [], "penyedia": None, "arena": None}
+
+    class SesiPalsu:
+        def __init__(self, path, opsi, providers):
+            dicatat["penyedia"], dicatat["arena"] = providers, opsi.enable_cpu_mem_arena
+
+        def run(self, _keluaran, masukan):
+            x = masukan["masukan"]
+            dicatat["batch"].append(len(x))
+            return [np.zeros((len(x), 2), np.float32)]
+
+    monkeypatch.setattr(ort, "InferenceSession", SesiPalsu)
+    monkeypatch.setattr(ort, "get_available_providers", lambda: ["AzureExecutionProvider", "CPUExecutionProvider"])
+    f = inferensi.prediktor_onnx("model.onnx", potong=8)
+    assert f(np.zeros((20, 2, 90, 68), np.float32)).shape == (20, 2)
+    assert dicatat["batch"] == [8, 8, 4]
+    assert dicatat["penyedia"] == ["CPUExecutionProvider"]
+    assert dicatat["arena"] is False
+    assert f(np.zeros((0, 2, 90, 68), np.float32)).shape == (0, 2)
+
+
+def test_normalisasi_frame_kosong_tanpa_peringatan():
+    import warnings
+
+    from data.preprocessing.affect_windows import normalize_landmarks_seq
+
+    seq = np.random.default_rng(0).uniform(0, 100, (3, 68, 2))
+    seq[1] = np.nan
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        out = normalize_landmarks_seq(seq)
+    assert np.isnan(out[1]).all() and np.isfinite(out[[0, 2]]).all()

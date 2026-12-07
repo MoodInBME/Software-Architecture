@@ -1,5 +1,8 @@
 # Panduan Setup Jetson Orin Nano Super (MoodIn Edge)
 
+> [!WARNING]
+> **ARSIP (sejak 7 Des 2026).** Panduan ini untuk `inference.py` era GEMASTIK. Untuk layanan tahap Pra-TA (`layanan/`, `scripts/bench_jetson.py`) pakai [runbook Jetson](https://github.com/MoodInBME/Hardware-Connections/blob/main/docs/runbook-jetson.md) dan `requirements/jetson-layanan.txt`. Perbedaan penting: venv layanan tidak memasang `opencv-python` (wheel pip tanpa GStreamer), torch, maupun NumPy 2, dan mediapipe dipasang dengan `--no-deps`.
+
 Target: **NVIDIA Jetson Orin Nano Super (8 GB)**, JetPack 7.2 (R39.2.0),
 Ubuntu 24.04, CUDA 13.2.1, Python 3.12.
 

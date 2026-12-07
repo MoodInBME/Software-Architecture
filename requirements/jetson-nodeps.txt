@@ -1,0 +1,8 @@
+# mediapipe untuk layanan.gestur di Jetson, dipasang TANPA dependensi agar OpenCV apt (GStreamer)
+# dan NumPy 1.x apt tidak tertimpa. OpenCV, NumPy, matplotlib, dan attrs berasal dari apt;
+# flatbuffers ikut onnxruntime. jax, jaxlib, dan sounddevice tidak dibutuhkan mp.solutions.hands.
+#   python -m pip install --no-deps -r requirements/jetson-nodeps.txt
+# Wheel aarch64 cp312 hanya ada untuk 0.10.14 dan 0.10.18 (ISU-126); versi sama dengan laptop.
+mediapipe==0.10.14
+absl-py==2.1.0
+protobuf==4.25.8

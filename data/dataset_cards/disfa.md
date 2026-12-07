@@ -1,6 +1,6 @@
 # DISFA dan DISFA+
 
-> Status Pra-TA: sumber label intensitas AU selama akses Aff-Wild2 belum disetujui (ISU-071). Akses lewat formulir perjanjian, belum diajukan per 17 Nov 2026.
+> Status Pra-TA (7 Des 2026): DISFA diterima dengan lisensi akademik pada 4 Des 2026 dan disimpan hanya di laptop penulis. Sumber label intensitas AU untuk kepala AU (AU1, AU4, AU6, AU12). DISFA+ belum diajukan.
 
 | Butir           | DISFA                                                                          | DISFA+                                                                           |
 | --------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
@@ -14,8 +14,9 @@
 ## Catatan pemrosesan
 
 - AU yang tidak dilabeli DISFA tidak diisi tebakan; label itu ditandai tidak tersedia.
-- Landmark diekstrak ulang dengan ekstraktor cermin, bukan memakai titik bawaan dataset.
-- Laju frame disamakan dengan laju frame cermin sebelum dipotong menjadi jendela.
+- Landmark diekstrak ulang dengan ekstraktor cermin (YuNet lalu dlib 68 titik) dari video kamera kiri yang diperkecil ke 640 x 480, bukan memakai titik bawaan dataset. Frame tanpa wajah dicatat dan tidak diisi (`scripts/validasi/v7_disfa_landmark.py`).
+- Titik bawaan DISFA (66, dari AAM) sama urutannya dengan iBUG-68 tanpa dua sudut bibir dalam (iBUG 60 dan 64, indeks mulai 0); dipakai hanya sebagai pembanding mutu ekstraksi.
+- Laju frame: DISFA 20 fps. Jendela didefinisikan dalam detik (3 detik). Varian utama menginterpolasi trajektori landmark ke 30 Hz (90 titik waktu) dengan label AU tetangga terdekat; pembanding memakai 60 frame 20 fps tanpa interpolasi (`scripts/validasi/v7_disfa_au.py`).
 - Pembagian data per subjek (SNxxx).
 - Parser DISFA+ belum ditulis dan akan disusun setelah README resmi diterima.
 

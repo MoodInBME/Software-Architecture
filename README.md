@@ -12,7 +12,7 @@
   <a href="#6-rujukan">Rujukan</a>
 </p>
 
-Repositori ini berisi "otak" MoodIn: kode yang mengubah video wajah menjadi dua perkiraan, yaitu **tingkat stres** dan **kategori suasana hati** (_mood_). Tingkat stres diperkirakan dari sinyal denyut yang diekstraksi dari video wajah (_remote photoplethysmography_, rPPG) dan variabilitas denyut jantung (HRV). Kategori _mood_ diperkirakan dari gerak _landmark_ wajah. Inferensi berjalan lokal di NVIDIA Jetson Orin Nano Super. Pelatihan model dengan dataset publik dilakukan di GPU Kaggle atau Colab; data partisipan penelitian tidak diunggah ke layanan tersebut kecuali diizinkan protokol yang disetujui Komite Etik Penelitian (KEP) ITS.
+Repositori ini berisi "otak" MoodIn: kode yang mengubah video wajah menjadi dua perkiraan, yaitu **tingkat stres** dan **kategori suasana hati** (_mood_). Tingkat stres diperkirakan dari sinyal denyut yang diekstraksi dari video wajah (_remote photoplethysmography_, rPPG) dan variabilitas denyut jantung (HRV). Kategori _mood_ diperkirakan dari gerak _landmark_ wajah. Inferensi berjalan lokal di NVIDIA Jetson Orin Nano Super. Uji pendahuluan dan pelatihan dengan dataset publik dijalankan di laptop penulis; dataset berlisensi dan data partisipan penelitian tidak diunggah ke layanan cloud (ADR-14 dan protokol yang disetujui Komite Etik Penelitian (KEP) ITS).
 
 Repositori ini bagian dari proyek [MoodIn](https://github.com/MoodInBME/MoodIn-master), yang saat ini dikembangkan sebagai Proposal Tugas Akhir (Pra-TA). Kode antarmuka ada di [Interface-App](https://github.com/MoodInBME/Interface-App), dan skrip perangkat keras ada di [Hardware-Connections](https://github.com/MoodInBME/Hardware-Connections).
 
@@ -24,7 +24,7 @@ Repositori ini bagian dari proyek [MoodIn](https://github.com/MoodInBME/MoodIn-m
 </p>
 
 > [!NOTE]
-> **Status (28 Okt 2026):** kode di repositori ini masih versi era GEMASTIK, sama dengan tag [`gemastik-xix-2026`](https://github.com/MoodInBME/Software-Architecture/tree/gemastik-xix-2026). Pengembangan tahap Pra-TA dimulai dari jalur fisiologis (milestone M1). Jalur wajah menunggu keputusan bimbingan (M4). Rincian metode ada di dokumen Proposal Tugas Akhir dan belum dipublikasikan.
+> **Status (7 Des 2026):** kode tahap Pra-TA sudah menggantikan sebagian besar kode era GEMASTIK (tag [`gemastik-xix-2026`](https://github.com/MoodInBME/Software-Architecture/tree/gemastik-xix-2026)). Yang sudah ada: pemuat dataset publik, uji pendahuluan V1 sampai V7 di `scripts/validasi/`, layanan uji pendahuluan di `layanan/` yang berkomunikasi lewat MQTT, dan perkakas Jetson. Klasifikasi tingkat stres belum dilatih. Rincian metode ada di dokumen Proposal Tugas Akhir dan belum dipublikasikan.
 
 ## 1. Ruang lingkup tahap Pra-TA
 
@@ -50,12 +50,13 @@ MoodIn memakai dua jalur pemrosesan yang berjalan berdampingan. Keduanya membaca
   </tr>
 </table>
 
-| Jalur      | Keluaran                | Kode yang ada sekarang                                               | Rencana                                                    |
-| ---------- | ----------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Fisiologis | Tingkat stres           | `models/stc_rppg/` (STC-rPPG), pemuat UBFC-rPPG                      | M1: pemuat dataset, turunan HRV, klasifikasi tingkat stres |
-| Wajah      | Kategori _mood_         | `models/st_gcn_graph_tran/` dan `data/preprocessing/` (era GEMASTIK) | M4, setelah keputusan bimbingan                            |
-| Fusi       | —                       | `models/fusion/` (era GEMASTIK)                                      | Menunggu keputusan bimbingan                               |
-| Komunikasi | Pesan MQTT ke antarmuka | `communication/` (kontrak 2.0.0)                                     | Mengikuti kontrak pesan 2.0.0 di MoodIn-master             |
+| Bagian       | Keluaran                         | Kode yang ada sekarang                                                                      | Status 7 Des 2026                                                     |
+| ------------ | -------------------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Fisiologis   | Tingkat stres                    | `models/stc_rppg/`, `models/stress/`, `data/preprocessing/chrom.py`, pemuat UBFC-rPPG dan UBFC-Phys | Sinyal denyut dan fitur HRV diuji pada dataset publik; klasifikasi belum dilatih |
+| Wajah        | Kategori _mood_                  | `models/st_gcn_graph_tran/`, `data/preprocessing/`, `data/loaders/`                         | Diuji pada AFEW-VA (valensi-_arousal_) dan DISFA (intensitas AU)      |
+| Layanan      | Pesan MQTT ke antarmuka          | `layanan/` (inferensi, gestur, suara, cuaca), `communication/` (kontrak 2.1.0)              | Berjalan di laptop dan Jetson; mode nyata hanya untuk uji pendahuluan |
+| Interaksi    | Peristiwa gestur tangan          | `interaction/`                                                                              | Berjalan di laptop; di Jetson menunggu uji ulang (lihat runbook)      |
+| Fusi         | -                                | `models/fusion/` (era GEMASTIK)                                                             | Tidak dipakai; menunggu keputusan bimbingan                           |
 
 ## 2. Struktur repo
 
@@ -63,46 +64,38 @@ MoodIn memakai dua jalur pemrosesan yang berjalan berdampingan. Keduanya membaca
 Software-Architecture/
 ├── models/
 │   ├── stc_rppg/              jalur fisiologis: STC-rPPG (model, loss, pelatihan, pascaproses)
-│   ├── st_gcn_graph_tran/     jalur wajah era GEMASTIK (ST-GCN + Graph Transformer)
-│   └── fusion/                fusi era GEMASTIK
+│   ├── stress/                turunan HRV dan konfigurasi jendela
+│   ├── st_gcn_graph_tran/     jalur wajah: ST-GCN dengan kepala valensi-arousal dan intensitas AU
+│   └── fusion/                fusi era GEMASTIK (tidak dipakai)
 ├── data/
-│   ├── loaders/               pemuat dataset (UBFC-rPPG, video ekspresi)
-│   ├── preprocessing/         ekstraksi landmark era GEMASTIK
+│   ├── loaders/               pemuat dataset (UBFC-rPPG, UBFC-Phys, AFEW-VA, DISFA, 300-W)
+│   ├── preprocessing/         normalisasi landmark, jendela, CHROM, ROI pipi
 │   └── dataset_cards/         kartu dataset: sumber, lisensi, cara pakai
-├── evaluation/                metrik valensi-arousal
-├── communication/             klien MQTT dan skema pesan (kontrak 2.0.0)
-├── config/default.yaml        konfigurasi inferensi
-├── tests/                     uji pytest (bentuk tensor, DiTAC, kontrak, pipeline)
-├── notebooks/arsip-gemastik/  notebook pelatihan CK+ era GEMASTIK
-├── docs/arsip-gemastik/       telaah kode dan rencana era GEMASTIK
-├── inference.py               pipeline inferensi waktu nyata (era GEMASTIK)
-├── train.py                   petunjuk pelatihan per jalur
-├── generate_dummy.py          pembuat bobot dummy untuk uji jalan
-├── JETSON_SETUP.md            pemasangan pustaka di Jetson
-└── *.sh, diag_warmup.py       skrip diagnosis Jetson (akan dipindah ke Hardware-Connections)
+├── layanan/                   proses uji pendahuluan: inferensi, gestur, suara, cuaca (MQTT)
+├── interaction/               fitur gestur tangan dan mesin keadaan
+├── communication/             klien MQTT dan skema pesan (kontrak 2.1.0, usulan 2.2.0)
+├── evaluation/                metrik (CCC, ICC, NME)
+├── scripts/
+│   ├── validasi/              uji pendahuluan V1 sampai V7 (keluaran di luar repo)
+│   ├── bench_jetson.py, cek_jetson.sh, pratinjau_kamera.sh, banding_trtexec.py   perkakas Jetson
+│   └── e2e_putar_ulang.py     uji ujung ke ujung lewat mosquitto
+├── requirements/              daftar paket per lingkungan; beku/ berisi lingkungan yang dibekukan
+├── config/                    konfigurasi inferensi dan contoh jalur data lokal
+├── tests/                     uji pytest (tanpa data peserta atau dataset)
+├── inference.py, train.py     jalur era GEMASTIK, dipertahankan sebagai arsip
+└── JETSON_SETUP.md            panduan inference.py era GEMASTIK (arsip; lihat runbook Jetson)
 ```
 
 ## 3. Menjalankan
 
-### Lingkungan di laptop
+### Lingkungan
 
-```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate    Linux: source .venv/bin/activate
-python -m pip install -r requirements.txt
-```
+| Lingkungan | Python | Akselerator | Paket utama | Berkas |
+| --- | --- | --- | --- | --- |
+| Laptop Windows 11 (`.venv-gpu`) | 3.12.7 | RTX 4050 Laptop, CUDA 12.4 dari wheel torch, cuDNN 9.1 | torch 2.5.1+cu124, OpenCV 4.10.0 (contrib), dlib-bin 20.0.1, ONNX Runtime 1.18.1 (CPU) | [docs/setup-windows.md](docs/setup-windows.md), [requirements/beku/laptop-venv-gpu.txt](requirements/beku/laptop-venv-gpu.txt) |
+| Jetson Orin Nano Super (`~/venv-moodin`) | 3.12.3 | L4T R39.2.2, CUDA 13.3, TensorRT 11.4 (`/usr/bin/trtexec`) | OpenCV 4.6.0 dan NumPy 1.26.4 dari apt, ONNX Runtime 1.32.0 (CPU), dlib 20.0.1, tanpa torch | [requirements/jetson-layanan.txt](requirements/jetson-layanan.txt), [requirements/beku/jetson-venv-moodin.txt](requirements/beku/jetson-venv-moodin.txt) |
 
-Alternatif dengan conda: `conda env create -f environment.yml`. Untuk Jetson, ikuti [JETSON_SETUP.md](JETSON_SETUP.md); jangan memasang `torch` dari PyPI di Jetson.
-
-### Bobot dummy
-
-Bobot model tidak disimpan di git. Untuk menguji jalannya `inference.py` tanpa model terlatih, buat bobot dummy dari root repo:
-
-```bash
-python generate_dummy.py
-```
-
-Perintah ini membuat `weights/dummy_stgcn.pth` dan `weights/dummy_stcrppg.pth`. Keluarannya tidak bermakna. Selama `demo_mode: true` di `config/default.yaml`, layar menampilkan penanda "MODE DEMO".
+Di Jetson, venv dibuat dengan `--system-site-packages` agar OpenCV apt (dengan GStreamer) terpakai. Jangan memasang `opencv-python` atau variannya, NumPy 2, torch dari PyPI, atau mediapipe tanpa `--no-deps` di venv Jetson; daftar lengkap ada di `requirements/jetson-layanan.txt`. Langkah pemasangan dan penanganan masalah ada di [runbook Jetson](https://github.com/MoodInBME/Hardware-Connections/blob/main/docs/runbook-jetson.md).
 
 ### Uji
 
@@ -110,10 +103,30 @@ Perintah ini membuat `weights/dummy_stgcn.pth` dan `weights/dummy_stcrppg.pth`. 
 python -m pytest tests -q
 ```
 
-Uji bentuk STC-rPPG ada di `tests/test_stcrppg_shape.py` dan uji DiTAC di `tests/test_ditac.py`.
+Uji tidak memerlukan dataset, kamera, atau broker; uji yang memerlukan mosquitto dilewati bila mosquitto tidak terpasang.
 
-> [!NOTE]
-> DiTAC (`models/stc_rppg/ditac.py`) mengikuti bentuk keluaran paper rujukan, tetapi transformasi T-nya interpolasi linear sepotong-sepotong yang monoton, bukan transformasi CPAB seperti di paper. Pada inisialisasi, DiTAC sama dengan GELU.
+### Layanan uji pendahuluan
+
+```bash
+python -m layanan.inferensi --mode sim                 # tanpa kamera, data sintetis berlencana simulasi
+python -m layanan.inferensi --mode nyata --kamera webcam:0 \
+  --stgcn-onnx <berkas.onnx> --dlib-model <shape_predictor_68.dat> --yunet-model <yunet.onnx>
+python -m layanan.gestur --kamera csi:1                # Jetson, IMX219
+python scripts/e2e_putar_ulang.py                      # uji ujung ke ujung dengan mosquitto sementara
+```
+
+Model ONNX dan berkas dlib atau YuNet tidak disimpan di repo. Tidak ada frame kamera yang disimpan (ADR-14).
+
+### Perkakas Jetson
+
+| Skrip | Tujuan | Masukan | Keluaran |
+| --- | --- | --- | --- |
+| `scripts/cek_jetson.sh [python]` | Laporan keadaan sistem, kamera, layar, broker, dan paket; baris `MASALAH:` untuk paket yang menutupi apt | sistem Jetson | `~/moodin_runs/jetson/cek_jetson_<waktu>.txt` |
+| `scripts/pratinjau_kamera.sh` | Pratinjau IMX477, IMX219, C920 disusun vertikal untuk layar potret | kamera | jendela pratinjau, tanpa berkas |
+| `python scripts/bench_jetson.py` | ms per tahap (deteksi, landmark, ST-GCN, STC-rPPG, CHROM), persen frame berwajah, tegrastats | kamera C920 atau `--sumber sintetis`, model ONNX | `bench_jetson_<waktu>.json` |
+| `python -m scripts.banding_trtexec` | Selisih keluaran engine TensorRT FP16 terhadap FP32 dan ONNX Runtime | ekspor JSON `trtexec --exportOutput` | JSON ringkasan |
+
+Uji pendahuluan dengan dataset ada di [scripts/validasi/README.md](scripts/validasi/README.md).
 
 ## 4. Dataset
 
@@ -121,13 +134,17 @@ Uji bentuk STC-rPPG ada di `tests/test_stcrppg_shape.py` dan uji DiTAC di `tests
 
 Model dilatih dan diuji dengan dataset publik lebih dulu, sebelum ada data primer. Setiap dataset punya kartu yang menjelaskan sumber, lisensi, dan cara pakainya.
 
-| Dataset   | Peran                               | Status                                | Kartu                                           |
-| --------- | ----------------------------------- | ------------------------------------- | ----------------------------------------------- |
-| UBFC-Phys | Jalur fisiologis tahap Pra-TA       | Tersedia                              | [ubfc-phys.md](data/dataset_cards/ubfc-phys.md) |
-| PURE      | Jalur fisiologis, estimasi denyut   | Perlu permintaan akses                | [pure.md](data/dataset_cards/pure.md)           |
-| UBFC-rPPG | STC-rPPG era GEMASTIK               | Tersedia                              | [ubfc-rppg.md](data/dataset_cards/ubfc-rppg.md) |
-| Aff-Wild2 | Jalur wajah                         | EULA sudah diajukan; belum dibutuhkan | —                                               |
-| CK+       | _Baseline_ jalur wajah era GEMASTIK | Tidak dipakai lagi                    | —                                               |
+| Dataset   | Peran                                         | Status                                  | Kartu                                           |
+| --------- | --------------------------------------------- | --------------------------------------- | ----------------------------------------------- |
+| UBFC-Phys | Jalur fisiologis: HRV saat tugas stres        | Tersedia lokal                          | [ubfc-phys.md](data/dataset_cards/ubfc-phys.md) |
+| UBFC-rPPG | Jalur fisiologis: estimasi denyut             | Tersedia lokal                          | [ubfc-rppg.md](data/dataset_cards/ubfc-rppg.md) |
+| PURE      | Jalur fisiologis, pembanding lintas dataset   | Perlu permintaan akses                  | [pure.md](data/dataset_cards/pure.md)           |
+| AFEW-VA   | Jalur wajah: valensi-_arousal_                | Tersedia lokal                          | [afew-va.md](data/dataset_cards/afew-va.md)     |
+| DISFA     | Jalur wajah: intensitas AU                    | Diterima dengan lisensi akademik, lokal | [disfa.md](data/dataset_cards/disfa.md)         |
+| 300-W     | Pemilihan detektor dan landmark wajah         | Tersedia lokal                          | -                                               |
+| Aff-Wild2 | Jalur wajah, pembanding lintas dataset        | EULA diajukan                           | -                                               |
+
+Semua dataset di atas hanya diproses di laptop penulis; tidak diunggah ke cloud dan tidak di-commit.
 
 Data primer dari partisipan penelitian baru diambil setelah persetujuan etik dari KEP ITS terbit dan tidak pernah disimpan di repo ini; aturannya ada di [etika dan data](https://github.com/MoodInBME/MoodIn-master/blob/main/docs/etika-dan-data.md) (ADR-14). Berkas dataset, turunannya, dan citra wajah **tidak boleh** di-commit; pola pengecualiannya ada di `.gitignore`.
 

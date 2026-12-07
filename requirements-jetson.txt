@@ -1,3 +1,5 @@
+# ARSIP (sejak 7 Des 2026): untuk inference.py era GEMASTIK. Layanan tahap Pra-TA memakai
+# requirements/jetson-layanan.txt; JANGAN pasang opencv-python dari berkas ini di venv-moodin.
 # =====================================================================
 # Jetson Orin Nano Super - JetPack 7.2 (Ubuntu 24.04, Python 3.12)
 # CATATAN PEMASANGAN (bukan file pip biasa - baca dulu)

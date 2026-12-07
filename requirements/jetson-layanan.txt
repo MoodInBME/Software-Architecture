@@ -13,9 +13,16 @@
 #   sehingga kamera CSI (nvarguscamerasrc) tidak bisa dibuka.
 # - torch: layanan.inferensi, layanan.gestur, dan bench_jetson.py tidak memerlukannya.
 # - dlib: pasang dari apt (python3-dlib) bila tersedia, atau kompilasi lewat pip; lihat runbook.
-# - mediapipe: hanya untuk layanan.gestur mode kamera; samakan versinya dengan venv lama
-#   di Jetson yang sudah terbukti jalan (pip show mediapipe), karena wheel aarch64 tidak
-#   tersedia untuk semua versi.
+# - mediapipe: hanya untuk layanan.gestur mode kamera, dan WAJIB lewat --no-deps:
+#     python -m pip install --no-deps -r requirements/jetson-nodeps.txt
+#   Uji 3 Desember 2026: `pip install mediapipe==0.10.14` tanpa --no-deps menarik
+#   opencv-contrib-python 5.1, numpy 2.5, scipy 1.18, jax, dan jaxlib ke venv. Akibatnya kamera
+#   CSI gagal dibuka (OpenCV pip tanpa GStreamer) dan bench_jetson.py gagal di cv2.resize.
+#
+# Daftar terlarang di venv Jetson (cek dengan scripts/cek_jetson.sh, baris MASALAH):
+#   opencv-python, opencv-contrib-python, opencv-python-headless, opencv-contrib-python-headless,
+#   numpy>=2, scipy dari pip, torch dan torchvision dari PyPI, jax, jaxlib.
+# Lingkungan yang dibekukan: requirements/beku/jetson-venv-moodin.txt.
 
 numpy<2                  # OpenCV dan SciPy apt Ubuntu 24.04 dibangun untuk NumPy 1.x
 onnxruntime>=1.18,<2     # wheel PyPI aarch64: CPU saja; versi GPU untuk Jetson menyusul (runbook bagian 11)

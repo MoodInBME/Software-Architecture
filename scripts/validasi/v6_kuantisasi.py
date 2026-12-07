@@ -174,6 +174,7 @@ def stgcn(args, folder: Path) -> dict:
         p_mask = model(torch.from_numpy(x), frame_mask=torch.from_numpy(m))[
             "va"
         ].numpy()
+        p_tanpa_mask = model(torch.from_numpy(x))["va"].numpy()
 
     path = {
         k: folder / f"stgcn_b3_T{args.T}_lipatan{args.lipatan}_{k}.onnx"
@@ -189,7 +190,12 @@ def stgcn(args, folder: Path) -> dict:
         "pytorch_mask_padding": {
             **ccc_va(va, p_mask),
             "catatan": "acuan V2, memakai mask padding",
-        }
+        },
+        "pytorch_tanpa_mask": {
+            **ccc_va(va, p_tanpa_mask),
+            "catatan": "graf sama dengan ONNX; frame padding ikut dirata-rata",
+        },
+        "persen_jendela_berpadding": round(100 * float((m.min(axis=1) < 1).mean()), 1),
     }
     keluaran = {}
     for k, p in path.items():
@@ -280,6 +286,7 @@ def main():
         "opset": OPSET,
         "stgcn_b3": stgcn(args, folder),
     }
+    tulis_json(folder / "v6_kuantisasi.json", lap)  # simpan dulu: tahap STC-rPPG bisa lama
     if not args.tanpa_stcrppg:
         lap["stcrppg"] = stcrppg(args, folder)
     tulis_json(folder / "v6_kuantisasi.json", lap)
