@@ -6,8 +6,14 @@ ST-GCN b3 (bobot satu lipatan V2):
   * INT8: kuantisasi dinamis ONNX Runtime (bobot int8, aktivasi dikuantisasi saat jalan).
   Untuk tiap varian: ukuran berkas, ms per jendela (batch 1, CPU, median sesudah pemanasan),
   selisih keluaran maksimum terhadap FP32, dan CCC valensi-arousal pada data uji lipatan yang
-  sama dengan bobotnya. CCC PyTorch dengan mask padding ikut dilaporkan sebagai acuan V2;
-  graf ONNX tidak memakai mask karena di cermin jendela selalu penuh 90 frame.
+  sama dengan bobotnya. CCC PyTorch dengan mask padding ikut dilaporkan sebagai acuan V2.
+
+Graf ONNX tidak punya masukan mask. Hasilnya hanya sah untuk window penuh (T frame asli tanpa
+padding), yaitu kondisi di cermin. Pada window berpadding, frame padding ikut dirata-rata dan
+CCC turun (V6 sesi 17: 66,5% window uji fold 0 berpadding). ``--hanya-penuh`` membatasi
+evaluasi ke window penuh; pada window itu PyTorch dengan mask, PyTorch tanpa mask, dan ONNX
+FP32 harus sama. ``--lipatan 0 1 2 3 4`` mengekspor bobot tiap fold dan menggabungkan
+prediksi uji semua fold (CCC gabungan), karena window penuh per fold sedikit.
 
 STC-rPPG: belum dilatih, jadi hanya ekspor FP32 dan FP16 dengan bobot acak (seed 0) untuk
 memeriksa graf, ukuran, waktu, dan selisih FP16 terhadap FP32. Tanpa INT8 dan tanpa metrik.
@@ -16,6 +22,7 @@ TensorRT tidak dibuat di sini; mesin .engine harus dibangun di Jetson dari berka
 (lihat MoodIn_Hardware/docs/runbook-jetson.md). Semua berkas .onnx tetap di luar repo.
 
     python -m scripts.validasi.v6_kuantisasi --keluaran D:/moodin_runs/v6_kuantisasi --lipatan 0
+    python -m scripts.validasi.v6_kuantisasi --keluaran D:/moodin_runs/v6_penuh --lipatan 0 1 2 3 4 --hanya-penuh --tanpa-stcrppg
 """
 
 from __future__ import annotations
@@ -164,62 +171,85 @@ def stgcn(args, folder: Path) -> dict:
         (REPO / "models/st_gcn_graph_tran/config.yaml").read_text(encoding="utf-8")
     )
     cfg["model"]["head_type"] = "va"
-    model = build_model(cfg)
-    ck = torch.load(args.bobot, map_location="cpu", weights_only=True)
-    model.load_state_dict(ck.get("model", ck))
-    model.eval()
-
-    x, m, va = data_uji_lipatan(args.manifest, args.T, args.lipatan, args.n_lipatan)
-    with torch.no_grad():
-        p_mask = model(torch.from_numpy(x), frame_mask=torch.from_numpy(m))[
-            "va"
-        ].numpy()
-        p_tanpa_mask = model(torch.from_numpy(x))["va"].numpy()
-
-    path = {
-        k: folder / f"stgcn_b3_T{args.T}_lipatan{args.lipatan}_{k}.onnx"
-        for k in ("fp32", "fp16", "int8")
-    }
-    ekspor_fp32(
-        _KeluaranVA(model), torch.from_numpy(x[:1]), path["fp32"], batch_dinamis=True
-    )
-    ke_fp16(path["fp32"], path["fp16"])
-    ke_int8_dinamis(path["fp32"], path["int8"])
-
+    lipatan = args.lipatan if isinstance(args.lipatan, (list, tuple)) else [args.lipatan]
+    hanya_penuh = bool(getattr(args, "hanya_penuh", False))
+    varian = ("fp32", "fp16", "int8")
+    kumpul = {k: [] for k in ("va", "mask", "tanpa_mask", *varian)}
+    per_lipatan, ms, ukuran, berkas = [], {}, {}, {}
+    n_semua = n_pad = 0
+    for lip in lipatan:
+        model = build_model(cfg)
+        ck = torch.load(args.bobot.format(k=lip), map_location="cpu", weights_only=True)
+        model.load_state_dict(ck.get("model", ck))
+        model.eval()
+        x, m, va = data_uji_lipatan(args.manifest, args.T, lip, args.n_lipatan)
+        penuh = m.min(axis=1) >= 1
+        n_semua += len(x)
+        n_pad += int((~penuh).sum())
+        if hanya_penuh:
+            x, m, va = x[penuh], m[penuh], va[penuh]
+        if len(x) == 0:
+            per_lipatan.append({"lipatan": lip, "n_window": 0})
+            continue
+        with torch.no_grad():
+            p_mask = model(torch.from_numpy(x), frame_mask=torch.from_numpy(m))["va"].numpy()
+            p_tanpa = model(torch.from_numpy(x))["va"].numpy()
+        path = {k: folder / f"stgcn_b3_T{args.T}_lipatan{lip}_{k}.onnx" for k in varian}
+        ekspor_fp32(_KeluaranVA(model), torch.from_numpy(x[:1]), path["fp32"], batch_dinamis=True)
+        ke_fp16(path["fp32"], path["fp16"])
+        ke_int8_dinamis(path["fp32"], path["int8"])
+        kumpul["va"].append(va)
+        kumpul["mask"].append(p_mask)
+        kumpul["tanpa_mask"].append(p_tanpa)
+        for k, p in path.items():
+            s = sesi(p)
+            kumpul[k].append(jalan_bertahap(s, x))
+            if k not in ms:
+                ms[k] = ms_per_jalan(s, x[:1], args.ulang)
+                ukuran[k] = round(p.stat().st_size / 1e6, 3)
+                berkas[k] = p.name
+        per_lipatan.append(
+            {
+                "lipatan": lip,
+                "n_window": int(len(x)),
+                "bobot": Path(args.bobot.format(k=lip)).name,
+                **{f"fp32_{c}": v for c, v in ccc_va(va, kumpul["fp32"][-1]).items()},
+            }
+        )
+    if not kumpul["va"]:
+        raise SystemExit("Tidak ada window uji setelah penyaringan.")
+    va = np.concatenate(kumpul["va"])
+    gab = {k: np.concatenate(v) for k, v in kumpul.items() if k != "va"}
     hasil = {
-        "pytorch_mask_padding": {
-            **ccc_va(va, p_mask),
-            "catatan": "acuan V2, memakai mask padding",
-        },
+        "hanya_window_penuh": hanya_penuh,
+        "n_window_uji": int(len(va)),
+        "n_window_uji_sebelum_saring": n_semua,
+        "persen_window_berpadding_sebelum_saring": round(100 * n_pad / max(n_semua, 1), 1),
+        "pytorch_mask_padding": {**ccc_va(va, gab["mask"]), "catatan": "acuan V2, memakai mask padding"},
         "pytorch_tanpa_mask": {
-            **ccc_va(va, p_tanpa_mask),
+            **ccc_va(va, gab["tanpa_mask"]),
             "catatan": "graf sama dengan ONNX; frame padding ikut dirata-rata",
         },
-        "persen_jendela_berpadding": round(100 * float((m.min(axis=1) < 1).mean()), 1),
+        "selisih_maks_mask_vs_tanpa_mask": round(float(np.abs(gab["mask"] - gab["tanpa_mask"]).max()), 6),
+        "selisih_maks_onnx_fp32_vs_pytorch_tanpa_mask": round(
+            float(np.abs(gab["fp32"] - gab["tanpa_mask"]).max()), 6
+        ),
     }
-    keluaran = {}
-    for k, p in path.items():
-        s = sesi(p)
-        keluaran[k] = jalan_bertahap(s, x)
+    for k in varian:
         hasil[k] = {
-            "berkas": p.name,
-            "ukuran_mb": round(p.stat().st_size / 1e6, 3),
-            "ms_cpu_batch1_median": ms_per_jalan(s, x[:1], args.ulang),
-            **ccc_va(va, keluaran[k]),
+            "berkas": berkas.get(k),
+            "ukuran_mb": ukuran.get(k),
+            "ms_cpu_batch1_median": ms.get(k),
+            **ccc_va(va, gab[k]),
         }
     for k in ("fp16", "int8"):
-        hasil[k]["selisih_maks_vs_fp32"] = round(
-            float(np.abs(keluaran[k] - keluaran["fp32"]).max()), 5
-        )
-        hasil[k]["delta_ccc_valensi_vs_fp32"] = round(
-            hasil[k]["ccc_valensi"] - hasil["fp32"]["ccc_valensi"], 4
-        )
-        hasil[k]["delta_ccc_arousal_vs_fp32"] = round(
-            hasil[k]["ccc_arousal"] - hasil["fp32"]["ccc_arousal"], 4
-        )
-    hasil["n_jendela_uji"] = int(len(x))
-    hasil["lipatan"] = args.lipatan
-    hasil["bobot"] = Path(args.bobot).name
+        hasil[k]["selisih_maks_vs_fp32"] = round(float(np.abs(gab[k] - gab["fp32"]).max()), 5)
+        hasil[k]["selisih_rerata_vs_fp32"] = round(float(np.abs(gab[k] - gab["fp32"]).mean()), 6)
+        hasil[k]["delta_ccc_valensi_vs_fp32"] = round(hasil[k]["ccc_valensi"] - hasil["fp32"]["ccc_valensi"], 4)
+        hasil[k]["delta_ccc_arousal_vs_fp32"] = round(hasil[k]["ccc_arousal"] - hasil["fp32"]["ccc_arousal"], 4)
+    hasil["n_jendela_uji"] = hasil["n_window_uji"]  # nama lama, dipakai grafik dan uji
+    hasil["lipatan"] = list(lipatan)
+    hasil["per_lipatan"] = per_lipatan
     return hasil
 
 
@@ -261,35 +291,42 @@ def main():
         "--manifest", help="bawaan: <runs>/prepared/afew-va-T<T>/manifest.json"
     )
     ap.add_argument("--T", type=int, default=90)
-    ap.add_argument("--lipatan", type=int, default=0)
+    ap.add_argument("--lipatan", type=int, nargs="+", default=[0], help="satu atau beberapa fold")
     ap.add_argument("--n-lipatan", type=int, default=5)
     ap.add_argument(
-        "--bobot", help="bawaan: <runs>/v2_b3/T<T>/stgcn_va_T<T>_b3_lipatan<k>.pt"
+        "--bobot",
+        help="pola berkas bobot, {k} = nomor fold; bawaan: <runs>/v2_b3/T<T>/stgcn_va_T<T>_b3_lipatan{k}.pt",
     )
     ap.add_argument("--keluaran", help="bawaan: <runs>/v6_kuantisasi")
     ap.add_argument(
         "--ulang", type=int, default=200, help="jumlah pengukuran waktu ST-GCN"
     )
     ap.add_argument("--tanpa-stcrppg", action="store_true")
+    ap.add_argument(
+        "--hanya-penuh", action="store_true", help="evaluasi hanya window tanpa padding (kondisi di cermin)"
+    )
     args = ap.parse_args()
     args.manifest = args.manifest or bawaan(
         "runs", "prepared", f"afew-va-T{args.T}", "manifest.json"
     )
     args.bobot = args.bobot or bawaan(
-        "runs", "v2_b3", f"T{args.T}", f"stgcn_va_T{args.T}_b3_lipatan{args.lipatan}.pt"
+        "runs", "v2_b3", f"T{args.T}", f"stgcn_va_T{args.T}_b3_lipatan{{k}}.pt"
     )
     args.keluaran = args.keluaran or bawaan("runs", "v6_kuantisasi")
     periksa_isi(args, "manifest", "bobot", "keluaran")
+    if "{k}" not in args.bobot and len(args.lipatan) > 1:
+        ap.error("--bobot tanpa {k} hanya untuk satu fold")
     folder = pastikan_di_luar_repo(args.keluaran)
     lap = {
         "lingkungan": info_lingkungan(),
         "opset": OPSET,
         "stgcn_b3": stgcn(args, folder),
     }
-    tulis_json(folder / "v6_kuantisasi.json", lap)  # simpan dulu: tahap STC-rPPG bisa lama
+    nama = "v6_kuantisasi_penuh.json" if args.hanya_penuh else "v6_kuantisasi.json"
+    tulis_json(folder / nama, lap)  # simpan dulu: tahap STC-rPPG bisa lama
     if not args.tanpa_stcrppg:
         lap["stcrppg"] = stcrppg(args, folder)
-    tulis_json(folder / "v6_kuantisasi.json", lap)
+    tulis_json(folder / nama, lap)
     print(lap)
 
 

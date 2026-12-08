@@ -26,6 +26,12 @@ dibandingkan dengan hasil V2 sebelumnya. Ablasi jumlah unit (A1) dan Transformer
 Semua varian ablasi memakai dropout unit 0,5 seperti b3, sehingga yang berubah hanya jumlah
 unit atau ada tidaknya Transformer. ``lama`` tetap memakai dropout unit 0 seperti run 24 Nov.
 
+``--acuan-lipatan`` membagi fold menurut aktor dari manifest lain (misalnya T90), sehingga
+run dengan panjang window berbeda (T45) memakai pembagian aktor yang sama persis. Tanpa opsi
+ini GroupKFold dihitung dari jumlah window per aktor, yang berubah bila T berubah.
+
+Ringkasan juga mencatat padding: persen window berpadding dan persen frame padding.
+
 ``--kurva`` mencatat per epoch: rugi latih, rugi dan CCC valensi-arousal pada lipatan uji.
 Kurva ini hanya untuk melihat jalannya pelatihan; jumlah epoch tetap dan tidak dipilih dari
 kurva. Evaluasi per epoch memakai generator acak sendiri sehingga urutan bilangan acak
@@ -215,6 +221,56 @@ def terapkan_arsitektur(cfg: dict, arsitektur: str) -> dict:
     return cfg
 
 
+def peta_lipatan_aktor(manifest: str, n_lipatan: int) -> dict[str, int]:
+    """Aktor ke nomor fold, dari GroupKFold pada manifest acuan (urutan sama dengan dataset)."""
+    import json
+
+    from sklearn.model_selection import GroupKFold
+
+    with open(manifest, encoding="utf-8") as f:
+        grup = np.array([it["subject"] for it in json.load(f)])
+    peta = {}
+    for k, (_tr, te) in enumerate(
+        GroupKFold(n_splits=n_lipatan).split(np.zeros(len(grup)), groups=grup)
+    ):
+        for a in set(grup[te]):
+            peta[str(a)] = k
+    return peta
+
+
+def bagi_lipatan(grup: np.ndarray, n_lipatan: int, acuan: str | None) -> list:
+    """Daftar (indeks latih, indeks uji) per fold."""
+    from sklearn.model_selection import GroupKFold
+
+    if not acuan:
+        return list(GroupKFold(n_splits=n_lipatan).split(np.zeros(len(grup)), groups=grup))
+    peta = peta_lipatan_aktor(acuan, n_lipatan)
+    hilang = sorted(set(map(str, grup)) - set(peta))
+    if hilang:
+        raise ValueError(f"aktor tidak ada di manifest acuan: {hilang[:5]}")
+    k_per = np.array([peta[str(a)] for a in grup])
+    return [(np.flatnonzero(k_per != k), np.flatnonzero(k_per == k)) for k in range(n_lipatan)]
+
+
+def statistik_padding(ds) -> dict:
+    """Persen window berpadding dan persen frame padding (mask frame 0)."""
+    n_win = n_pad = 0
+    frame_pad = frame_total = 0
+    for i in range(len(ds)):
+        m = ds[i][-1]
+        kurang = int((m < 1).sum())
+        n_win += 1
+        n_pad += int(kurang > 0)
+        frame_pad += kurang
+        frame_total += int(m.numel())
+    return {
+        "n_window": n_win,
+        "n_window_berpadding": n_pad,
+        "persen_window_berpadding": round(100 * n_pad / n_win, 1),
+        "persen_frame_padding": round(100 * frame_pad / frame_total, 1),
+    }
+
+
 def sidik_lipatan(grup: np.ndarray, te: np.ndarray) -> str:
     """sha1 dari daftar aktor uji (terurut), untuk membuktikan pembagian lipatan identik antar-run."""
     import hashlib
@@ -258,7 +314,6 @@ def gambar_kurva(path, kurva: dict[int, list[dict]], judul: str) -> None:
 
 def jalankan(args) -> dict:
     import yaml
-    from sklearn.model_selection import GroupKFold
     from torch.utils.data import DataLoader, Subset
 
     from data.loaders.affect_landmark_dataset import AffectLandmarkDataset
@@ -295,7 +350,7 @@ def jalankan(args) -> dict:
     )
     hasil, kurva = [], {}
     for k, (tr, te) in enumerate(
-        GroupKFold(n_splits=args.lipatan).split(np.zeros(len(ds)), groups=grup)
+        bagi_lipatan(grup, args.lipatan, getattr(args, "acuan_lipatan", None))
     ):
         torch.manual_seed(args.seed + k)
         np.random.seed(args.seed + k)
@@ -374,6 +429,8 @@ def jalankan(args) -> dict:
         "seed": args.seed,
         "jumlah_jendela": len(ds),
         "jumlah_aktor": int(len(set(grup))),
+        "acuan_lipatan": getattr(args, "acuan_lipatan", None),
+        "padding": statistik_padding(ds),
         "arsitektur": uraian_arsitektur(cfg),
         "parameter": int(sum(p.numel() for p in build_model(cfg).parameters())),
         "per_lipatan": hasil,
@@ -407,6 +464,10 @@ def main():
         "u2/u4/u6/u9/u4t = ablasi (lihat docstring)",
     )
     ap.add_argument("--kurva", action="store_true", help="catat kurva per epoch (CSV dan PNG)")
+    ap.add_argument(
+        "--acuan-lipatan",
+        help="manifest acuan pembagian fold per aktor (mis. afew-va-T90), agar T berbeda memakai aktor uji yang sama",
+    )
     args = ap.parse_args()
     args.manifest = args.manifest or bawaan("runs", "prepared", f"afew-va-T{args.T}", "manifest.json")
     args.keluaran = args.keluaran or bawaan("runs", "v2_b3", f"T{args.T}")

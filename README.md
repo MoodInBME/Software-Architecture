@@ -64,12 +64,12 @@ MoodIn memakai dua jalur pemrosesan yang berjalan berdampingan. Keduanya membaca
 Software-Architecture/
 ├── models/
 │   ├── stc_rppg/              jalur fisiologis: STC-rPPG (model, loss, pelatihan, pascaproses)
-│   ├── stress/                turunan HRV dan konfigurasi jendela
+│   ├── stress/                turunan HRV dan konfigurasi window
 │   ├── st_gcn_graph_tran/     jalur wajah: ST-GCN dengan kepala valensi-arousal dan intensitas AU
 │   └── fusion/                fusi era GEMASTIK (tidak dipakai)
 ├── data/
 │   ├── loaders/               pemuat dataset (UBFC-rPPG, UBFC-Phys, AFEW-VA, DISFA, 300-W)
-│   ├── preprocessing/         normalisasi landmark, jendela, CHROM, ROI pipi
+│   ├── preprocessing/         normalisasi landmark, window, CHROM, ROI pipi
 │   └── dataset_cards/         kartu dataset: sumber, lisensi, cara pakai
 ├── layanan/                   proses uji pendahuluan: inferensi, gestur, suara, cuaca (MQTT)
 ├── interaction/               fitur gestur tangan dan mesin keadaan

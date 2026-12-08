@@ -33,3 +33,24 @@ def test_v6_stgcn_tiga_varian(tmp_path):
     # FP16 hanya membulatkan bobot: keluaran nyaris sama dengan FP32.
     assert r["fp16"]["selisih_maks_vs_fp32"] < 1e-2
     assert r["n_jendela_uji"] > 0
+
+
+def test_v6_hanya_window_penuh_mask_tidak_berpengaruh(tmp_path):
+    """Pada window tanpa padding, PyTorch dengan mask = tanpa mask = ONNX FP32 (beberapa fold)."""
+    man = _siapkan(tmp_path / "prep", panjang=(30, 90))
+    cfg = yaml.safe_load((REPO / "models/st_gcn_graph_tran/config.yaml").read_text(encoding="utf-8"))
+    cfg["model"]["head_type"] = "va"
+    for k in range(3):
+        torch.manual_seed(k)
+        torch.save({"model": build_model(cfg).state_dict()}, tmp_path / f"b{k}.pt")
+    out = tmp_path / "out"
+    out.mkdir()
+    args = argparse.Namespace(
+        manifest=str(man), T=48, lipatan=[0, 1, 2], n_lipatan=3,
+        bobot=str(tmp_path / "b{k}.pt"), ulang=2, hanya_penuh=True,
+    )
+    r = stgcn(args, out)
+    assert r["hanya_window_penuh"] and 0 < r["n_window_uji"] < r["n_window_uji_sebelum_saring"]
+    assert r["selisih_maks_mask_vs_tanpa_mask"] < 1e-5
+    assert r["selisih_maks_onnx_fp32_vs_pytorch_tanpa_mask"] < 1e-4
+    assert len(r["per_lipatan"]) == 3

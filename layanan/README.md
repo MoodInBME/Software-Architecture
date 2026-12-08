@@ -27,7 +27,7 @@ Semua proses juga menerbitkan status `online` dan LWT `offline` di `moodin/prese
 | -------------------------------------- | -------------------------------- | ----------------------------------------------------------------------- |
 | `MOODIN_MQTT_USER`, `MOODIN_MQTT_PASS` | kredensial broker                | wajib di perangkat (ADR-10), opsional di laptop                         |
 | `GOOGLE_APPLICATION_CREDENTIALS`       | jalur berkas akun layanan Google | berkas di luar repo; dibaca pustaka Google, tidak oleh kode ini         |
-| `TOMORROW_API_KEY`                     | kunci tomorrow.io                | tidak pernah dicetak; galat jaringan menyamarkannya                     |
+| `TOMORROW_API_KEY`                     | kunci tomorrow.io                | tidak pernah dicetak; error jaringan menyamarkannya                     |
 | `MOODIN_LOKASI`                        | `lintang,bujur`                  | untuk cuaca; lintang negatif di argumen ditulis `--lokasi=-7.28,112.79` |
 
 Jangan menulis nilai-nilai ini ke berkas di repo. Di PowerShell 7, isi untuk sesi berjalan saja tanpa menampilkan kunci: `$env:TOMORROW_API_KEY = Read-Host -AsSecureString | ConvertFrom-SecureString -AsPlainText`.

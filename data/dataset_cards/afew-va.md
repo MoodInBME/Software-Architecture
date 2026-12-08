@@ -24,6 +24,6 @@ python data/loaders/afew_va.py prepare --root <folder ekstrak> --output_dir <di 
 ## Keterbatasan
 
 - Klip film, bukan wajah di depan cermin: pose, pencahayaan, dan ekspresi lebih bervariasi daripada kondisi penelitian.
-- Klip pendek; klip yang lebih pendek dari jendela diperpanjang oleh dataset loader.
+- Klip pendek; klip yang lebih pendek dari window diperpanjang oleh dataset loader.
 - Tidak ada label AU, sehingga klip AFEW-VA hanya dipakai untuk keluaran valensi-arousal.
 - Data dan klip turunan tidak boleh masuk repo, Kaggle publik, atau dibagikan ulang.

@@ -40,4 +40,4 @@ Di dalam WSL2, pasang CLI mengikuti dokumentasi resmi Colab CLI (nama paket dan 
 2. Buka notebook `notebooks/kaggle_latih_stgcn.ipynb`, tambahkan dataset itu lewat **Add Input**, pilih GPU, lalu jalankan.
 3. Unduh bobot dari tab **Output** ke `D:/moodin_runs/`, bukan ke repo.
 
-Notebook itu saat ini **DIBLOKIR**: sel pertama berhenti dengan galat sampai lisensi AFEW-VA dicek dan bendera di sel itu diubah.
+Notebook itu saat ini **DIBLOKIR**: sel pertama berhenti dengan error sampai lisensi AFEW-VA dicek dan bendera di sel itu diubah.

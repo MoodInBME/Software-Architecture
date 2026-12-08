@@ -1,6 +1,6 @@
 # `models/st_gcn_graph_tran`
 
-> **Catatan tahap Pra-TA:** folder ini berisi jalur wajah versi GEMASTIK (ST-GCN + Graph Transformer, jendela 150 _frame_ pada era GEMASTIK dan kini 90 _frame_, 68 titik yang dipetakan dari MediaPipe 468). Rancangan jalur wajah pada proposal berbeda dan menunggu keputusan bimbingan (milestone M4). Rencana kerja di bawah adalah rencana era GEMASTIK dan tidak dilanjutkan.
+> **Catatan tahap Pra-TA:** folder ini berisi jalur wajah versi GEMASTIK (ST-GCN + Graph Transformer, window 150 _frame_ pada era GEMASTIK dan kini 90 _frame_, 68 titik yang dipetakan dari MediaPipe 468). Rancangan jalur wajah pada proposal berbeda dan menunggu keputusan bimbingan (milestone M4). Rencana kerja di bawah adalah rencana era GEMASTIK dan tidak dilanjutkan.
 
 Cabang **ekspresi** MoodIn. Memetakan urutan T frame (bawaan 90, `data.window_frames`) landmark wajah iBUG-68 ke sepasang skalar valence dan arousal.
 
@@ -103,7 +103,7 @@ Sekitar 15 baris. Simpan checkpoint terbaik ke `{out_dir}/stgcn_va_best.pth` bes
 | 1 | Tambah `--folds`, `--fold`, `--out_dir` | - | `train.py` siap CV |
 | 2 | Verifikasi Procrustes `MEDIAPIPE_TO_IBUG68` | LCK+ terunduh | laporan RMSE |
 | 3 | Pastikan manifest memuat field `subject` | - | manifest v2 |
-| 4 | Latih fold 0, periksa kurva kerugian | 1, 3 | checkpoint fold 0 |
+| 4 | Latih fold 0, periksa kurva loss | 1, 3 | checkpoint fold 0 |
 | 5 | CV 10 fold penuh | 4 | 10 checkpoint |
 | 6 | Inferensi OOF dan seluruh metrik | 5 | `oof_predictions.npz` |
 | 7 | Uji falsifikasi baseline | 6 | `baseline_comparison.json` |

@@ -20,6 +20,19 @@ lipatan, ditambah rerata dan sd per lipatan, dan MAE pembanding yang selalu mene
 
     python -m scripts.validasi.v7_disfa_au --varian t90 t60
 
+Perbaikan sesi 18 (opsional, bawaan mati sehingga run lama tetap bisa diulang):
+  * ``--norm-subjek``: koordinat landmark tiap subjek dikurangi rerata koordinat subjek itu
+    (rerata atas semua window dan frame, per titik dan sumbu). Hanya memakai masukan, tanpa
+    label, sama seperti baseline personal di cermin. Untuk subjek uji, rerata dihitung dari
+    window subjek uji itu sendiri (transduktif, tanpa label).
+  * ``--bobot-nonnol``: rugi MSE berbobot. Untuk tiap AU, window berlabel > 0 diberi bobot
+    n_nol / n_nonnol dari data training fold itu (dibatasi 1 sampai 10).
+  * ``--seed`` hanya mengatur inisialisasi dan urutan training; pembagian fold subjek diatur
+    ``--seed-lipatan`` (bawaan 42), sehingga 3 seed memakai fold yang sama.
+  * ``--sufiks`` menambah akhiran nama berkas keluaran, misalnya ``_perbaikan_s43``.
+
+    python -m scripts.validasi.v7_disfa_au --varian t90 --norm-subjek --bobot-nonnol --seed 43 --sufiks _perbaikan_s43
+
 Keluaran di ``<runs>/disfa``: ``v7_au_<varian>.json`` dan ``v7_au_<varian>_prediksi.npz``.
 """
 
@@ -112,6 +125,20 @@ def buat_model(device):
     return build_model(cfg).to(device), cfg
 
 
+def norm_subjek(x: np.ndarray) -> np.ndarray:
+    """x (N, 2, T, 68): kurangi rerata subjek per sumbu dan titik (atas window dan frame)."""
+    return (x - x.mean(axis=(0, 2), keepdims=True)).astype(np.float32)
+
+
+def bobot_nonnol(ytr: np.ndarray, batas: float = 10.0) -> np.ndarray:
+    """Bobot per AU untuk window berlabel > 0: n_nol / n_nonnol, dibatasi 1..batas."""
+    nonnol = ytr > 0
+    n1 = nonnol.sum(axis=0)
+    n0 = len(ytr) - n1
+    w = np.where(n1 > 0, n0 / np.maximum(n1, 1), 1.0)  # AU tanpa label > 0: bobot 1
+    return np.clip(w, 1.0, batas).astype(np.float32)
+
+
 def latih_uji(xtr, ytr, xte, args, seed: int, device) -> tuple[np.ndarray, dict]:
     torch.manual_seed(seed)
     np.random.seed(seed)
@@ -120,6 +147,9 @@ def latih_uji(xtr, ytr, xte, args, seed: int, device) -> tuple[np.ndarray, dict]
     xt = torch.from_numpy(xtr).to(device)
     yt = torch.from_numpy(ytr / 5.0).to(device)
     g = torch.Generator(device="cpu").manual_seed(seed)
+    pakai_bobot = bool(getattr(args, "bobot_nonnol", False))
+    w_au = bobot_nonnol(ytr) if pakai_bobot else np.ones(ytr.shape[1], np.float32)
+    w_t = torch.from_numpy(w_au).to(device)
     rugi_akhir = None
     for _ep in range(args.epoch):
         model.train()
@@ -128,7 +158,11 @@ def latih_uji(xtr, ytr, xte, args, seed: int, device) -> tuple[np.ndarray, dict]
         for i in range(0, len(xt), args.batch):
             b = urut[i : i + args.batch].to(device)
             pred = model(xt[b])["au"]
-            rugi = torch.nn.functional.mse_loss(pred, yt[b])
+            if pakai_bobot:
+                w = 1.0 + (w_t - 1.0) * (yt[b] > 0).float()
+                rugi = (w * (pred - yt[b]) ** 2).sum() / w.sum()
+            else:
+                rugi = torch.nn.functional.mse_loss(pred, yt[b])
             opt.zero_grad()
             rugi.backward()
             opt.step()
@@ -145,6 +179,7 @@ def latih_uji(xtr, ytr, xte, args, seed: int, device) -> tuple[np.ndarray, dict]
     info = {
         "parameter": sum(q.numel() for q in model.parameters()),
         "rugi_latih_epoch_akhir": round(rugi_akhir, 5),
+        "bobot_nonnol_per_au": [round(float(w), 3) for w in w_au] if pakai_bobot else None,
         "arsitektur": f"channels {cfg['model']['channels']}, transformer {cfg['model']['use_transformer']}",
     }
     return p * 5.0, info
@@ -181,7 +216,11 @@ def main():
     ap.add_argument("--epoch", type=int, default=30)
     ap.add_argument("--batch", type=int, default=64)
     ap.add_argument("--lr", type=float, default=1e-3)
-    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--seed", type=int, default=42, help="seed training (inisialisasi dan urutan batch)")
+    ap.add_argument("--seed-lipatan", type=int, default=42, help="seed pembagian fold subjek")
+    ap.add_argument("--norm-subjek", action="store_true")
+    ap.add_argument("--bobot-nonnol", action="store_true")
+    ap.add_argument("--sufiks", default="", help="akhiran nama berkas keluaran")
     ap.add_argument("--cpu", action="store_true")
     args = ap.parse_args()
     periksa_isi(args, "keluaran")
@@ -202,9 +241,10 @@ def main():
         hitung[sid] = h
         for v in args.varian:
             if d[v] is not None:
-                data[v][sid] = d[v]
+                x, y = d[v]
+                data[v][sid] = (norm_subjek(x) if args.norm_subjek else x, y)
     subjek = sorted(hitung)
-    lipatan = k_fold_subjects(subjek, k=args.lipatan, seed=args.seed)
+    lipatan = k_fold_subjects(subjek, k=args.lipatan, seed=args.seed_lipatan)
     for v in args.varian:
         mulai = time.perf_counter()
         ys, ps, bs, per_lipatan = [], [], [], []
@@ -253,14 +293,17 @@ def main():
             "batch": args.batch,
             "lr": args.lr,
             "seed": args.seed,
+            "seed_lipatan": args.seed_lipatan,
+            "norm_subjek": bool(args.norm_subjek),
+            "bobot_nonnol": bool(args.bobot_nonnol),
             "jendela_per_subjek": hitung,
             "gabungan_uji": metrik(y, p, np.concatenate(bs)),
             "per_lipatan_ringkas": ringkas,
             "per_lipatan": per_lipatan,
             "detik": round(time.perf_counter() - mulai, 1),
         }
-        tulis_json(folder / f"v7_au_{v}.json", lap)
-        np.savez_compressed(folder / f"v7_au_{v}_prediksi.npz", y=y, p=p)
+        tulis_json(folder / f"v7_au_{v}{args.sufiks}.json", lap)
+        np.savez_compressed(folder / f"v7_au_{v}{args.sufiks}_prediksi.npz", y=y, p=p)
 
 
 if __name__ == "__main__":

@@ -90,6 +90,40 @@ def test_satu_putaran_latih_cpu(tmp_path, monkeypatch):
     assert len(lap["per_lipatan"]) == 3
 
 
+
+def test_norm_subjek_dan_bobot_nonnol():
+    x = np.random.default_rng(0).normal(3.0, 1.0, (5, 2, 90, 68)).astype(np.float32)
+    z = au.norm_subjek(x)
+    assert np.allclose(z.mean(axis=(0, 2)), 0.0, atol=1e-5)
+    y = np.array([[0, 0, 1, 0], [0, 0, 2, 0], [0, 0, 0, 0], [1, 0, 0, 0]], np.float32)
+    w = au.bobot_nonnol(y)
+    # AU1: 3 nol, 1 nonnol -> 3; AU4 dan AU12 tanpa nonnol -> batas bawah 1; AU6: 2/2 -> 1
+    assert np.allclose(w, [3.0, 1.0, 1.0, 1.0])
+
+
+def test_putaran_perbaikan_dengan_sufiks(tmp_path, monkeypatch):
+    rng = np.random.default_rng(3)
+    disfa = tmp_path / "DISFA"
+    keluaran = tmp_path / "runs"
+    (keluaran / "landmark68").mkdir(parents=True)
+    for k in range(3):
+        sid = f"SN00{k + 1}"
+        F = 140
+        np.savez_compressed(keluaran / "landmark68" / f"{sid}.npz", lm=_wajah(rng, F).astype(np.float32))
+        d = disfa / "ActionUnit_Labels" / sid
+        d.mkdir(parents=True)
+        for a in au.AU:
+            (d / f"{sid}_au{a}.txt").write_text("".join(f"{i + 1},{int(rng.integers(0, 6))}\n" for i in range(F)))
+    monkeypatch.setattr(
+        sys, "argv",
+        ["v7", "--disfa", str(disfa), "--keluaran", str(keluaran), "--epoch", "1", "--cpu",
+         "--varian", "t60", "--norm-subjek", "--bobot-nonnol", "--seed", "43", "--sufiks", "_perbaikan_s43"],
+    )
+    au.main()
+    lap = json.loads((keluaran / "v7_au_t60_perbaikan_s43.json").read_text(encoding="utf-8"))
+    assert lap["norm_subjek"] and lap["bobot_nonnol"] and lap["seed"] == 43 and lap["seed_lipatan"] == 42
+    assert lap["per_lipatan"][0]["bobot_nonnol_per_au"] is not None
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))
 

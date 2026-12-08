@@ -123,3 +123,33 @@ def test_konfigurasi_ablasi_jumlah_unit_dan_transformer():
     assert n_param("u2") < n_param("u4") < n_param("u6") < n_param("u9")
     assert n_param("u4t") > n_param("u4")
     assert len(cfg_untuk("u9")["model"]["channels"]) == 9 and set(ABLASI) == {"u2", "u4", "u6", "u9", "u4t"}
+
+
+def test_acuan_lipatan_sama_dengan_groupkfold_dan_aktor_tetap(tmp_path):
+    """Fold dari manifest acuan = GroupKFold pada manifest itu; manifest lain memakai aktor uji yang sama."""
+    from sklearn.model_selection import GroupKFold
+
+    from scripts.validasi.v2_afew_stgcn import bagi_lipatan
+
+    acuan = _siapkan(tmp_path / "a", n_aktor=6, panjang=(30, 90))
+    lain = _siapkan(tmp_path / "b", n_aktor=6, panjang=(30, 60))
+    ga = np.array([it["subject"] for it in json.loads(acuan.read_text())])
+    gb = np.array([it["subject"] for it in json.loads(lain.read_text())])
+    asli = list(GroupKFold(n_splits=3).split(np.zeros(len(ga)), groups=ga))
+    dari_acuan = bagi_lipatan(ga, 3, str(acuan))
+    for (tr1, te1), (tr2, te2) in zip(asli, dari_acuan):
+        assert np.array_equal(np.sort(te1), te2) and np.array_equal(np.sort(tr1), tr2)
+    for (_tr, te_a), (_tr2, te_b) in zip(dari_acuan, bagi_lipatan(gb, 3, str(acuan))):
+        assert set(ga[te_a]) == set(gb[te_b])
+
+
+def test_statistik_padding(tmp_path):
+    from data.loaders.affect_landmark_dataset import AffectLandmarkDataset
+    from scripts.validasi.v2_afew_stgcn import statistik_padding
+
+    man = _siapkan(tmp_path / "p", n_aktor=2, panjang=(30, 60))
+    ds = AffectLandmarkDataset(str(man), au_list=[], clip_len=48, return_frame_mask=True, max_filled=1.0)
+    st = statistik_padding(ds)
+    # klip 30 frame -> 1 window berpadding 18 frame; klip 60 frame -> 2 window penuh
+    assert st["n_window"] == 6 and st["n_window_berpadding"] == 2
+    assert st["persen_frame_padding"] == round(100 * 36 / (6 * 48), 1)
