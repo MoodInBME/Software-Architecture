@@ -1,0 +1,28 @@
+# Protokol data primer (sesi laboratorium TSST dan TSST plasebo, check-in harian).
+# Keputusan bimbingan 8 Des 2026. Perekaman baru boleh dilakukan setelah ethical clearance
+# KEP ITS terbit (ADR-14); berkas ini hanya mengatur pelabelan dan jadwal.
+
+sesi_lab:
+  # Urutan fase dan durasinya (detik), sama untuk TSST dan TSST plasebo. Durasi mengikuti
+  # Tabel 3.4 naskah; ubah di sini bila tabel berubah, bukan di kode.
+  fase:
+    - {nama: istirahat_awal, durasi_s: 300}
+    - {nama: persiapan, durasi_s: 300}
+    - {nama: tugas_bicara, durasi_s: 300}
+    - {nama: tugas_aritmetika, durasi_s: 300}
+    - {nama: pemulihan, durasi_s: 600}
+  # Fase tugas TSST = Stres Akut, fase tugas plasebo = Stres Ringan.
+  fase_tugas: [tugas_bicara, tugas_aritmetika]
+  # Normal/Rileks = istirahat awal dan N detik terakhir pemulihan.
+  normal_dari: [istirahat_awal]
+  pemulihan_akhir_s: 300
+  # Fase lain (persiapan, awal pemulihan) tidak diberi label dan tidak dipakai untuk training.
+  # VAS stres hanya cek manipulasi: tidak mengubah label.
+
+checkin:
+  durasi_hari: 30
+  min_checkin_valid: 15
+  # PANAS lima kali selama periode check-in. Hari ke- (1 = hari pertama check-in).
+  panas_hari: [1, 8, 15, 22, 30]
+  # Fase ukur tiap check-in sama dengan window HRV utama.
+  fase_ukur_s: 120

@@ -4,11 +4,11 @@
 numpy==1.26.4
 scipy==1.13.1
 opencv-contrib-python==4.10.0.84
-mediapipe==0.10.14
+mediapipe==0.10.18
 absl-py==2.1.0
 attrs==24.2.0
 flatbuffers==24.3.25
-# 4.25.8: GHSA-8qvm-5x2c-j2w7. Seri 5.x (GHSA-7gcm-g887-7qv7) tertahan mediapipe 0.10.14 (<5).
+# 4.25.8: GHSA-8qvm-5x2c-j2w7. Seri 5.x (GHSA-7gcm-g887-7qv7) tertahan mediapipe 0.10.18 (<5).
 protobuf==4.25.8
 PyYAML==6.0.2
 tqdm==4.67.1

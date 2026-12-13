@@ -15,7 +15,7 @@ Frame tidak pernah disimpan (ADR-14); hanya waktu per tahap yang ditulis ke JSON
     python -m scripts.validasi.waktu_landmark --video D:/moodin_runs/contoh_640.mp4 ^
         --keluaran D:/moodin_runs/waktu_landmark/laptop ^
         --dlib-model D:/models/shape_predictor_68_face_landmarks.dat ^
-        --yunet-model D:/models/face_detection_yunet_2023mar.onnx ^
+        --yunet-model D:/models/face_detection_yunet_2026may.onnx ^
         --kalibrasi D:/moodin_runs/v1_kalibrasi/kalibrasi_yunet_dlib.json
 
 Di Jetson ganti path; ``--video 0`` membaca kamera langsung.
@@ -150,9 +150,12 @@ class Jalur:
         self.kalibrasi = kalibrasi
         self.yunet = None
         if yunet_model:
-            self.yunet = cv2.FaceDetectorYN.create(
-                yunet_model, "", (LEBAR, TINGGI), 0.6, 0.3, 5000
-            )
+            from data.preprocessing.yunet_ort import buat_detektor
+
+            # Satu jalur detektor laptop dan Jetson: 2026may lewat ONNX Runtime (lihat
+            # data/preprocessing/yunet_ort.py dan docs/sumber-model.md).
+            self.yunet = buat_detektor(yunet_model, (LEBAR, TINGGI), 0.6, 0.3, 5000)
+        self._ukuran_yunet = (LEBAR, TINGGI)
 
     @staticmethod
     def _terbesar(kotak_list):
@@ -165,6 +168,11 @@ class Jalur:
         return self._terbesar([(d.left(), d.top(), d.right(), d.bottom()) for d in r])
 
     def kotak_yunet(self, bgr):
+        ukuran = (bgr.shape[1], bgr.shape[0])
+        if ukuran != self._ukuran_yunet:
+            # Ukuran masukan mengikuti frame (kamera bisa memberi ukuran lain dari 640 x 480).
+            self.yunet.setInputSize(ukuran)
+            self._ukuran_yunet = ukuran
         _, faces = self.yunet.detect(bgr)
         if faces is None:
             return None
@@ -266,7 +274,7 @@ def main():
     ap.add_argument("--video", required=True, help="berkas video atau indeks kamera")
     ap.add_argument("--keluaran", default=bawaan("runs", "waktu_landmark"))
     ap.add_argument("--dlib-model", default=bawaan("models", "shape_predictor_68_face_landmarks.dat"))
-    ap.add_argument("--yunet-model", default=bawaan("models", "face_detection_yunet_2023mar.onnx"))
+    ap.add_argument("--yunet-model", default=bawaan("models", "face_detection_yunet_2026may.onnx"))
     ap.add_argument("--kalibrasi")
     ap.add_argument("--frame", type=int, default=300)
     ap.add_argument(

@@ -26,7 +26,7 @@ proses ini. Bila tersedia, beban GPU dari sysfs dan suhu dari /sys/class/thermal
 
     python3 scripts/uji_kamera_ganda.py --c920 /dev/video0 --sensor-id 0 --imx219-mode 1640x1232@30 --detik 30 \\
         --dlib-model ~/models/shape_predictor_68_face_landmarks.dat \\
-        --yunet-model ~/models/face_detection_yunet_2023mar.onnx \\
+        --yunet-model ~/models/face_detection_yunet_2026may.onnx \\
         --keluaran ~/hasil_uji/kamera_ganda
 
 Keluaran: ``<keluaran>/kamera_ganda.json``. Simpan di luar repo.

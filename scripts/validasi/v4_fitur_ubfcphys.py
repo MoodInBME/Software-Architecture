@@ -49,7 +49,13 @@ from data.loaders.ubfc_phys import (
     jendela,
     label_tugas,
 )
-from models.stress.hrv import ALASAN, analisis_jendela, baca_config, setelan_untuk
+from models.stress.hrv import (
+    ALASAN,
+    analisis_jendela,
+    baca_config,
+    fitur_config,
+    setelan_untuk,
+)
 from scripts.validasi._umum import (
     bawaan,
     info_lingkungan,
@@ -227,7 +233,7 @@ def main():
         "baseline": args.baseline,
         "baseline_s": baseline_s,
         "min_lf_s": cfg["hrv"]["min_lf_s"],
-        "fitur_config": cfg["hrv"]["fitur"],
+        "fitur_config": list(fitur_config(cfg["hrv"])),
         "pemetaan_kelas": "ASUMSI: T1 Normal; T2/T3 ctrl Stres Ringan; T2/T3 test Stres Akut",
         "tabel": {},
     }

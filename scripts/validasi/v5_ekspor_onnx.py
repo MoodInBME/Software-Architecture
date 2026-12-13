@@ -21,6 +21,14 @@ from scripts.validasi._umum import REPO, info_lingkungan, pastikan_di_luar_repo,
 OPSET = 17
 
 
+def ambil_state(sd: dict) -> dict:
+    """State dict dari checkpoint: ``model_state`` (models/stc_rppg/train.py), ``model``, atau mentah."""
+    for k in ("model_state", "model"):
+        if isinstance(sd, dict) and k in sd:
+            return sd[k]
+    return sd
+
+
 def model_stgcn(ckpt: str | None, T: int = 90):
     import yaml
 
@@ -31,7 +39,7 @@ def model_stgcn(ckpt: str | None, T: int = 90):
     m = build_model(cfg)
     if ckpt:
         sd = torch.load(ckpt, map_location="cpu", weights_only=True)
-        m.load_state_dict(sd.get("model", sd))
+        m.load_state_dict(ambil_state(sd))
     return m.eval(), torch.randn(
         1, cfg["model"]["in_channels"], T, cfg["model"]["num_node"]
     )
@@ -43,7 +51,7 @@ def model_stcrppg(ckpt: str | None):
     m = STCrPPG()
     if ckpt:
         sd = torch.load(ckpt, map_location="cpu", weights_only=True)
-        m.load_state_dict(sd.get("model", sd))
+        m.load_state_dict(ambil_state(sd))
     return m.eval(), torch.randn(1, 3, 128, 128, 128)
 
 

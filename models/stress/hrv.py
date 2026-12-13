@@ -6,10 +6,13 @@ minimum sesuai HR maksimum, IBI dihitung dari selisih waktu puncak, lalu IBI di 
 fisiologis atau menyimpang dari median lokal dibuang. Pada 64 Hz satu sampel = 15,6 ms, sehingga
 tanpa interpolasi waktu puncak terkuantisasi sebesar itu.
 
-Fitur domain waktu: MeanNN, SDNN, RMSSD (ms) dan MeanHR (bpm).
-Fitur domain frekuensi: daya LF (0,04-0,15 Hz), HF (0,15-0,4 Hz) dalam ms^2, dan LF/HF. Hanya
-dihitung bila jendela minimal ``min_lf_s``. Bawaan 120 s (Shaffer dan Ginsberg 2017); 90 s boleh
-dipakai dengan catatan (Baek 2015). Keputusan durasi menunggu bimbingan (KK-JENDELA).
+Fitur domain waktu: MeanNN, SDNN, RMSSD (ms), MeanHR, StdHR (bpm), dan SD2 Poincare (ms).
+Fitur domain frekuensi: daya LF (0,04-0,15 Hz), HF (0,15-0,4 Hz) dalam ms^2, dan LF/HF, dari IBI
+yang diinterpolasi 4 Hz lalu PSD Welch. Hanya dihitung bila window minimal ``min_lf_s`` (120 s).
+
+Keputusan bimbingan 8 Des 2026: window HRV 120 detik dengan sembilan fitur (enam domain waktu dan
+tiga domain frekuensi). Pilihan ``fitur_hrv`` di config: ``sembilan`` (bawaan) atau
+``frekuensi_saja`` (LF, HF, LF/HF). Tafsiran kedua masih ditanyakan ke Bu Nada 14 Des.
 
 ``analisis_jendela`` selalu mengembalikan alasan bila jendela ditolak, agar penolakan bisa
 dihitung per kelas dan per subjek.
@@ -26,8 +29,14 @@ from models.stc_rppg.constants import HR_BAND_HZ
 
 _trapz = getattr(np, "trapezoid", None) or np.trapz
 
-FITUR_WAKTU = ("mean_nn", "sdnn", "rmssd", "mean_hr")
+FITUR_WAKTU = ("mean_nn", "sdnn", "rmssd", "mean_hr", "std_hr", "sd2")
 FITUR_FREKUENSI = ("lf", "hf", "lf_hf")
+# Pilihan fitur_hrv di config. "frekuensi_saja" disediakan sampai Bu Nada memutuskan tafsiran
+# catatan bimbingan minggu 13 ("pakai 3 parameter frekuensi saja").
+PRESET_FITUR = {
+    "sembilan": FITUR_WAKTU + FITUR_FREKUENSI,
+    "frekuensi_saja": FITUR_FREKUENSI,
+}
 PITA_LF = (0.04, 0.15)
 PITA_HF = (0.15, 0.40)
 
@@ -161,13 +170,19 @@ def saring_ibi(
 
 def fitur_waktu(ibi: np.ndarray) -> dict:
     d = np.diff(ibi)
+    sdnn = float(ibi.std(ddof=1))
+    # SD1^2 = SDSD^2 / 2 dan SD2^2 = 2 SDNN^2 - SD1^2 (Brennan dkk. 2001, plot Poincare).
+    sd1_kuadrat = 0.5 * float(d.std(ddof=1)) ** 2 if d.size > 1 else 0.0
+    hr = 60000.0 / ibi
     return {
         "mean_nn": float(ibi.mean()),
-        "sdnn": float(ibi.std(ddof=1)),
+        "sdnn": sdnn,
         # RMSSD dari selisih berurutan setelah penyaringan; IBI yang dibuang di tengah
         # membuat dua IBI tak bersebelahan ikut diselisihkan, ditoleransi bila jarang.
         "rmssd": float(np.sqrt(np.mean(d**2))),
-        "mean_hr": float(np.mean(60000.0 / ibi)),
+        "mean_hr": float(np.mean(hr)),
+        "std_hr": float(hr.std(ddof=1)),
+        "sd2": float(np.sqrt(max(2.0 * sdnn**2 - sd1_kuadrat, 0.0))),
     }
 
 
@@ -300,12 +315,22 @@ def baca_config(path=None) -> dict:
     return yaml.safe_load(Path(path or CONFIG).read_text(encoding="utf-8"))
 
 
+def fitur_config(h: dict) -> tuple[str, ...]:
+    """Daftar fitur dari bagian ``hrv`` config: kunci ``fitur`` (daftar) menimpa ``fitur_hrv``."""
+    if h.get("fitur"):
+        return tuple(h["fitur"])
+    nama = h.get("fitur_hrv", "sembilan")
+    if nama not in PRESET_FITUR:
+        raise ValueError(f"fitur_hrv harus salah satu dari {sorted(PRESET_FITUR)}, didapat {nama!r}")
+    return PRESET_FITUR[nama]
+
+
 def setelan_untuk(panjang_s: float, cfg: dict | None = None, **ganti) -> SetelanHRV:
     """SetelanHRV untuk satu panjang jendela: fitur frekuensi ikut hanya bila panjang >= min_lf_s."""
     h = dict((cfg or baca_config())["hrv"])
     h.update(ganti)
     min_lf = float(h["min_lf_s"])
-    fitur = tuple(f for f in h["fitur"] if f in FITUR_WAKTU or panjang_s >= min_lf)
+    fitur = tuple(f for f in fitur_config(h) if f in FITUR_WAKTU or panjang_s >= min_lf)
     return SetelanHRV(
         ibi_min_ms=float(h["ibi_min_ms"]),
         ibi_maks_ms=float(h["ibi_maks_ms"]),

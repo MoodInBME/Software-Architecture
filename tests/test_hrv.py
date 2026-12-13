@@ -181,3 +181,30 @@ def test_cek_harmonik_bawaan_mati():
     assert H.SetelanHRV().cek_harmonik is False
     assert H.setelan_untuk(60.0).cek_harmonik is False
     assert H.setelan_untuk(60.0, jarak_relatif_hr=0.6, cek_harmonik=True).cek_harmonik is True
+
+
+def test_sembilan_fitur_dan_frekuensi_saja():
+    assert len(H.PRESET_FITUR["sembilan"]) == 9
+    assert H.PRESET_FITUR["frekuensi_saja"] == ("lf", "hf", "lf_hf")
+    cfg = H.baca_config()
+    assert cfg["hrv"]["fitur_hrv"] == "sembilan" and cfg["hrv"]["jendela_utama_s"] == 120
+    s120 = H.setelan_untuk(120, cfg)
+    assert s120.fitur == H.PRESET_FITUR["sembilan"]
+    assert H.setelan_untuk(60, cfg).fitur == H.FITUR_WAKTU
+    cfg["hrv"]["fitur_hrv"] = "frekuensi_saja"
+    assert H.setelan_untuk(120, cfg).fitur == H.FITUR_FREKUENSI
+    cfg["hrv"]["fitur_hrv"] = "tiga"
+    with pytest.raises(ValueError):
+        H.setelan_untuk(120, cfg)
+    f = H.fitur_jendela(pulsa(ibi_bermodulasi(125, a_lf=40, a_hf=20)), FS, s120)
+    assert set(H.PRESET_FITUR["sembilan"]) <= set(f)
+
+
+def test_std_hr_dan_sd2_poincare():
+    ibi = np.array([800.0, 820.0, 790.0, 810.0, 805.0, 795.0])
+    f = H.fitur_waktu(ibi)
+    sdnn, sdsd = ibi.std(ddof=1), np.diff(ibi).std(ddof=1)
+    assert f["sd2"] == pytest.approx(np.sqrt(2 * sdnn**2 - 0.5 * sdsd**2))
+    assert f["std_hr"] == pytest.approx((60000.0 / ibi).std(ddof=1))
+    tetap = H.fitur_waktu(np.full(10, 750.0))
+    assert tetap["sd2"] == 0.0 and tetap["std_hr"] == 0.0

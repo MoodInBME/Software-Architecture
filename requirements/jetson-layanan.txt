@@ -22,7 +22,7 @@
 # Daftar terlarang di venv Jetson (cek dengan scripts/cek_jetson.sh, baris MASALAH):
 #   opencv-python, opencv-contrib-python, opencv-python-headless, opencv-contrib-python-headless,
 #   numpy>=2, scipy dari pip, torch dan torchvision dari PyPI, jax, jaxlib.
-# Lingkungan yang dibekukan: requirements/beku/jetson-venv-moodin.txt.
+# Lingkungan yang dibekukan: docs/lingkungan/beku_jetson-venv-moodin.txt.
 
 numpy<2                  # OpenCV dan SciPy apt Ubuntu 24.04 dibangun untuk NumPy 1.x
 onnxruntime>=1.18,<2     # wheel PyPI aarch64: CPU saja; versi GPU untuk Jetson menyusul (runbook bagian 11)

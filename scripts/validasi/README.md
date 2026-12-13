@@ -23,7 +23,7 @@ Semua skrip menulis keluaran ke luar repo (bawaan `D:/moodin_runs/`). Lokasi dat
 
 ## Menjalankan dan lingkungan
 
-Semua perintah dijalankan dari root repo dengan `python -m scripts.validasi.<nama>` di `.venv-gpu` laptop (Python 3.12.7, torch 2.5.1+cu124, CUDA 12.4, OpenCV 4.10.0, dlib-bin 20.0.1, ONNX Runtime 1.18.1, onnx dan onnxconverter-common sesuai `requirements/ekspor-opsional.txt`; daftar lengkap `requirements/beku/laptop-venv-gpu.txt`). Masukan dibaca dari folder dataset lokal (`config/paths.local.yaml`; DISFA bawaan `D:/DISFA`), keluaran ditulis ke `D:/moodin_runs/<uji>/`. Setiap JSON hasil memuat versi lingkungan dan commit git (`info_lingkungan`).
+Semua perintah dijalankan dari root repo dengan `python -m scripts.validasi.<nama>` di `.venv-gpu` laptop (Python 3.12.7, torch 2.5.1+cu124, CUDA 12.4, OpenCV 4.10.0, dlib-bin 20.0.1, ONNX Runtime 1.18.1, onnx dan onnxconverter-common sesuai `requirements/ekspor-opsional.txt`; daftar lengkap `docs/lingkungan/beku_laptop-venv-gpu.txt`). Masukan dibaca dari folder dataset lokal (`config/paths.local.yaml`; DISFA bawaan `D:/DISFA`), keluaran ditulis ke `D:/moodin_runs/<uji>/`. Setiap JSON hasil memuat versi lingkungan dan commit git (`info_lingkungan`).
 
 | Uji | Perintah contoh | Masukan | Keluaran utama |
 | --- | --- | --- | --- |
@@ -44,7 +44,7 @@ Tidak ada yang dipasang otomatis; semuanya opsional dan hanya untuk pembanding.
 
 - **dlib di Windows.** PyPI tidak punya wheel `dlib` resmi untuk Windows (hanya kode sumber). Paket `dlib-bin` 20.0.1.post1 menyediakan wheel `cp312-win_amd64`; paket itu dibangun ulang oleh pihak ketiga ([alesanfra/dlib-wheels](https://github.com/alesanfra/dlib-wheels)), bukan oleh pengembang dlib. Lisensi dlib: Boost Software License. Alternatif tanpa biner pihak ketiga: memasang `dlib` dari kode sumber di WSL2 atau Jetson (butuh CMake dan kompiler C++).
 - **Model `shape_predictor_68_face_landmarks.dat`** (dlib.net/files). Model ini dilatih dengan dataset iBUG 300-W. Menurut catatan pengembang dlib, lisensi dataset itu tidak mengizinkan pemakaian komersial, sehingga model ini hanya dipakai untuk riset dan perbandingan. Model tidak disimpan di repo.
-- **YuNet** (`face_detection_yunet_2023mar.onnx`, repositori opencv_zoo), dimuat dengan `cv2.FaceDetectorYN`. Lisensi model perlu dicek di halaman opencv_zoo sebelum dipakai di luar perbandingan. Model tidak disimpan di repo.
+- **YuNet**: sampai sesi 18 `face_detection_yunet_2023mar.onnx` lewat `cv2.FaceDetectorYN` (OpenCV 4.10). Sejak sesi 19 jalur bawaan `waktu_landmark.Jalur` (dipakai V7, bench Jetson, layanan inferensi, dan potongan STC-rPPG) adalah `face_detection_yunet_2026may.onnx` lewat ONNX Runtime (`data/preprocessing/yunet_ort.py`), karena OpenCV 4.6 di Jetson tidak bisa memuat 2023mar. Pada 441 gambar hasilnya sama dengan 2023mar lewat OpenCV 4.10 (selisih kotak maksimum 0,00015 px), jadi landmark DISFA dan V1 lama tetap sah. `v1_nme_300w.py` dan `v1_kalibrasi_yunet.py` masih memakai `cv2.FaceDetectorYN` dengan 2023mar untuk mengulang hasil lama. Sumber, SHA-256, dan lisensi (MIT) ada di `docs/sumber-model.md`. Model tidak disimpan di repo.
 - **OpenFace 2.2.0** (FaceLandmarkImg): lisensi akademik nonkomersial; dijalankan terpisah dan hanya CSV keluarannya yang dibaca.
 
 ## Kalibrasi kotak YuNet (T1.2)

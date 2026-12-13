@@ -36,7 +36,7 @@ def test_satu_opencv_dan_kunci_utama():
     semua = _paket("windows-gpu.txt") + _paket("windows-nodeps.txt")
     assert [p for p in semua if p.startswith("opencv")] == ["opencv-contrib-python"]
     k = _kunci()
-    assert k["numpy"] == "1.26.4" and k["mediapipe"] == "0.10.14"
+    assert k["numpy"] == "1.26.4" and k["mediapipe"] == "0.10.18"
     assert k["sympy"] == "1.13.1"  # diminta torch 2.5.1
     assert set(_paket("windows-gpu.txt")) <= set(k), (
         "setiap paket harus punya versi kunci"

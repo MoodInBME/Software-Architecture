@@ -2,13 +2,26 @@
 
 Status: **usulan** (ADR-17 di MoodIn-master berstatus Diusulkan). Peta proses dan topik ada di ADR-17 dan kontrak IPC 2.1.0.
 
-| Proses | Modul            | Menerbitkan                         | Mendengarkan           | Mode                                                     |
-| ------ | ---------------- | ----------------------------------- | ---------------------- | -------------------------------------------------------- |
-| Gestur | `layanan.gestur` | `moodin/gesture/event`              | `moodin/ui/command`    | `--kamera sim`, `webcam:N`, `csi:N`                      |
-| Suara  | `layanan.suara`  | `moodin/voice/event`                | `moodin/voice/request` | `MOODIN_SUARA` = `mati` (bawaan), `simulasi`, `google`   |
-| Cuaca  | `layanan.cuaca`  | `moodin/weather/current` (retained) | -                      | `MOODIN_CUACA` = `mati` (bawaan), `simulasi`, `tomorrow` |
+| Proses | Modul | Menerbitkan | Mendengarkan | Mode |
+| --- | --- | --- | --- | --- |
+| Inferensi | `layanan.inferensi` | `moodin/inference/result`, `moodin/signal/quality` | `moodin/ui/command` | `MOODIN_INFERENSI` = `sim` (bawaan), `nyata` |
+| Gestur | `layanan.gestur` | `moodin/gesture/event` | `moodin/ui/command` | `--kamera sim` (bawaan) atau `MOODIN_GESTUR_KAMERA`, `webcam:N`, `csi:N` |
+| Suara | `layanan.suara` | `moodin/voice/event` | `moodin/voice/request`, `moodin/ui/command`, `moodin/inference/result` | `MOODIN_SUARA` = `simulasi` (bawaan), `mati`, `google` |
+| Cuaca | `layanan.cuaca` | `moodin/weather/current` (retained) | - | `MOODIN_CUACA` = `mati` (bawaan), `simulasi`, `tomorrow`, `otomatis` |
 
 Semua proses juga menerbitkan status `online` dan LWT `offline` di `moodin/presence`.
+
+## Di Jetson
+
+`scripts/jalan_jetson.sh` menjalankan keempat layanan dengan setelan Jetson (C920 untuk wajah, IMX219-120 `csi:0` untuk gestur, cuaca nyata bila `TOMORROW_API_KEY` ada, suara Google bila `GOOGLE_APPLICATION_CREDENTIALS` menunjuk berkas yang ada), lalu aplikasi Flutter. Semua proses dihentikan saat skrip berakhir. Bawaan tiap modul tetap simulasi, jadi laptop tidak gagal tanpa argumen.
+
+## Perubahan sesi 19
+
+- **Cuaca.** Mode `otomatis` memilih `tomorrow` bila kunci ada, selain itu `simulasi`. Saat mulai, pesan retained lama dihapus (payload kosong, retain), dan cache dari sumber lain diabaikan. Penyebab lencana global "Data simulasi" di Jetson 7 Des: pesan cuaca simulasi yang di-retain broker tetap terkirim setelah layanan pindah mode. Interface-App juga tidak lagi memakai cuaca untuk lencana global.
+- **Suara.** Dialog dua arah: sapaan saat UI mengirim `wake`, pemberitahuan saat `start_session`, dan hasil inferensi dibacakan (hasil simulasi disebut simulasi, gerbang mutu gagal meminta ulang). Matikan dengan `--tanpa-dialog`.
+- **Gestur.** `MOODIN_GESTUR_KAMERA` mengganti bawaan `sim` tanpa mengubah kode.
+- **Mode dokumentasi** (`layanan/dokumentasi.py`, adendum ADR-14): `--mode-dokumentasi` di gestur dan inferensi, hanya menyala bila `MOODIN_MODE_DOKUMENTASI=1` juga diisi. Pratinjau dengan 68 landmark wajah atau 21 titik tangan untuk tangkapan layar peneliti sendiri. Tidak ada frame yang disimpan; tes memeriksa tidak ada `imwrite`, `VideoWriter`, atau penyimpanan lain di modul kamera.
+- **Inferensi.** Fase ukur 120 detik. Landmark diletakkan pada grid 30 Hz dari timestamp, window dengan frame gagal lebih dari 10 persen dibuang, celah diisi seperti data training (`fill_missing`). Detektor YuNet 2026may lewat ONNX Runtime (`data/preprocessing/yunet_ort.py`).
 
 ## Uji di PC tanpa kamera, mikrofon, kunci, atau broker
 

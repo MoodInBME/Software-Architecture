@@ -70,7 +70,7 @@ def periksa() -> list[str]:
     print(f"numpy       : {np_mod.__version__ if np_mod else 'tidak terpasang'}")
     if np_mod is not None and not np_mod.__version__.startswith("1.26."):
         masalah.append(
-            f"numpy {np_mod.__version__}; repo mengunci 1.26.4 (mediapipe 0.10.14)."
+            f"numpy {np_mod.__version__}; repo mengunci 1.26.4 (mediapipe 0.10.18)."
         )
 
     ocv = {n: v for n in PAKET_OPENCV if (v := _versi_dist(n))}
@@ -103,7 +103,7 @@ def periksa() -> list[str]:
         ada_solutions = hasattr(mp_mod, "solutions")
         print(f"mediapipe   : {mp_mod.__version__} (solutions: {ada_solutions})")
         if not ada_solutions:
-            masalah.append("mediapipe tanpa mp.solutions (versi 1.x); pakai 0.10.14.")
+            masalah.append("mediapipe tanpa mp.solutions (versi 1.x); pakai 0.10.18.")
 
     for nama in ("onnx", "onnxruntime"):
         m, err = _impor(nama)

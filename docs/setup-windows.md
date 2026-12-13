@@ -36,7 +36,7 @@ Hasil yang diharapkan dari langkah 5:
 
 - `cek_lingkungan.py` diakhiri `OK: tidak ada masalah yang dikenal.`;
 - torch menampilkan `build CUDA: 12.4` dan nama GPU;
-- numpy `1.26.4`, satu paket OpenCV (`opencv-contrib-python`), mediapipe `0.10.14 (solutions: True)`;
+- numpy `1.26.4`, satu paket OpenCV (`opencv-contrib-python`), mediapipe `0.10.18 (solutions: True)`;
 - backend kamera OpenCV memuat `DSHOW` dan `MSMF`.
 
 `pip check` akan melaporkan bahwa mediapipe meminta `jax`, `jaxlib`, dan `sounddevice`. Itu disengaja: `mp.solutions.face_mesh` dan `mp.solutions.hands` tidak mengimpor ketiganya.
@@ -66,7 +66,7 @@ Pemulihan: `.\.venv-gpu\Scripts\python.exe -m pip install numpy==1.26.4`.
 
 **mediapipe 1.x.**
 Gejala: `AttributeError: module 'mediapipe' has no attribute 'solutions'`. Versi 1.x hanya punya API Tasks, sedangkan `inference.py` memakai `solutions.face_mesh`.
-Pemulihan: `.\.venv-gpu\Scripts\python.exe -m pip install --no-deps mediapipe==0.10.14`.
+Pemulihan: `.\.venv-gpu\Scripts\python.exe -m pip install --no-deps mediapipe==0.10.18`.
 
 **OpenCV ganda.**
 Gejala: `cek_lingkungan.py` mencetak lebih dari satu paket OpenCV; `cv2` berasal dari paket yang salah sehingga fungsi GUI atau modul contrib hilang. Penyebab umum: mediapipe dipasang dengan dependensinya di samping `opencv-python`.

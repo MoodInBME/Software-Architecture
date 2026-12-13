@@ -27,6 +27,8 @@ class Penerbit(Protocol):
         self, topik: str, qos: int, callback: Callable[[str], None]
     ) -> None: ...
 
+    def hapus_retained(self, topik: str) -> None: ...
+
     def tutup(self) -> None: ...
 
 
@@ -75,6 +77,10 @@ class PenerbitMemori:
         if lama is not None:
             callback(lama)
 
+    def hapus_retained(self, topik: str) -> None:
+        with self._kunci:
+            self.retained.pop(topik, None)
+
     def dari(self, topik: str) -> list[dict]:
         return [isi for t, isi, _, _ in self.pesan if t == topik]
 
@@ -110,6 +116,10 @@ class PenerbitMqtt:
 
     def langgan(self, topik: str, qos: int, callback: Callable[[str], None]) -> None:
         self._c.subscribe(topik, qos, callback)
+
+    def hapus_retained(self, topik: str) -> None:
+        # Payload kosong dengan retain=True menghapus pesan retained di broker (MQTT 3.1.1, 3.3.1.3).
+        self._c.client.publish(topik, b"", qos=1, retain=True)
 
     def tutup(self) -> None:
         self._c.disconnect()

@@ -91,7 +91,7 @@ MediaPipe **tidak secara konsisten** menyediakan wheel untuk `aarch64` Linux.
 Coba dulu:
 
 ```bash
-pip install mediapipe==0.10.14
+pip install --no-deps mediapipe==0.10.18
 ```
 
 ### Jika gagal (kemungkinan besar):

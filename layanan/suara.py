@@ -15,6 +15,16 @@ saja. Audio dan teks ucapan dibuang setelah dicocokkan dan tidak pernah ditulis 
 dikirim lewat MQTT. ``{"action": "say", "text": ...}`` dibacakan lewat TTS; audionya juga
 hanya ada di memori.
 
+Dialog dua arah sederhana (bawaan nyala, matikan dengan ``--tanpa-dialog``): layanan juga mendengarkan
+``moodin/ui/command`` dan ``moodin/inference/result`` lalu berbicara sendiri:
+
+  * ``wake`` (pengguna membangunkan cermin dari standby): sapaan dan ajakan mulai mengukur;
+  * ``start_session``: pemberitahuan bahwa pengukuran 120 detik dimulai, tetap diam;
+  * hasil inferensi: ringkasan dibacakan (suasana hati, tingkat stres bila ada), atau
+    permintaan mengulang bila gerbang mutu gagal; hasil simulasi disebut simulasi.
+
+Kalimat dibuat dari angka agregat di payload; tidak ada audio atau teks yang disimpan.
+
     python -m layanan.suara --mode simulasi --tanpa-broker --uji-dengar 3
     python -m layanan.suara --mode google
 """
@@ -232,6 +242,67 @@ class LayananSuara:
         return ev
 
 
+KALIMAT_SAPAAN = "Halo. Ingin mengukur stres dan suasana hati sekarang? Pilih Mulai atau ucapkan mulai."
+KALIMAT_MULAI = "Pengukuran dimulai. Tetap diam dan jangan bicara selama dua menit."
+
+
+def kalimat_hasil(d: dict) -> str:
+    """Ringkasan hasil inferensi untuk dibacakan. Tidak menyebut angka peluang sebagai persen
+    pasti; hasil simulasi selalu disebut simulasi."""
+    awal = "Ini hasil simulasi. " if d.get("simulated") else ""
+    if d.get("quality_passed") is False:
+        return awal + "Data belum cukup. Hadap ke cermin, jangan bergerak, lalu ulangi."
+    bagian = [f"Suasana hati {d.get('mood_label', 'tidak diketahui').lower()}."]
+    if d.get("stress_label"):
+        bagian.append(f"Tingkat stres {str(d['stress_label']).lower()}.")
+    if d.get("heart_rate_bpm") is not None:
+        bagian.append(f"Detak jantung sekitar {round(float(d['heart_rate_bpm']))} per menit.")
+    bagian.append("Hasil ini bukan diagnosis medis.")
+    return awal + " ".join(bagian)
+
+
+class Dialog:
+    """Sapaan, pemberitahuan mulai ukur, dan pembacaan hasil lewat penyuara layanan."""
+
+    def __init__(self, penerbit: Penerbit, layanan: LayananSuara):
+        self.lay = layanan
+        self.diucapkan: list[str] = []
+        penerbit.langgan(topics.TOPIC_UI_COMMAND, topics.QOS_UI_COMMAND, self._perintah)
+        penerbit.langgan(
+            topics.TOPIC_INFERENCE_RESULT, topics.QOS_INFERENCE_RESULT, self._hasil
+        )
+
+    def _ucap(self, teks: str) -> None:
+        self.diucapkan.append(teks)
+        threading.Thread(
+            target=self.lay._jalankan,
+            args=(lambda: self.lay.penyuara.ucapkan(teks), "say"),
+            daemon=True,
+        ).start()
+
+    def _perintah(self, payload: str) -> None:
+        import json
+
+        try:
+            perintah = json.loads(payload).get("command")
+        except (ValueError, AttributeError):
+            return
+        if perintah == "wake":
+            self._ucap(KALIMAT_SAPAAN)
+        elif perintah == "start_session":
+            self._ucap(KALIMAT_MULAI)
+
+    def _hasil(self, payload: str) -> None:
+        import json
+
+        try:
+            d = json.loads(payload)
+        except ValueError:
+            return
+        if isinstance(d, dict):
+            self._ucap(kalimat_hasil(d))
+
+
 def buat_layanan(p: Penerbit, mode: str) -> LayananSuara:
     if mode == "google":
         _cek_kredensial()
@@ -262,6 +333,11 @@ def main():
     ap.add_argument(
         "--detik", type=float, default=0.0, help="berhenti setelah N detik (0 = terus)"
     )
+    ap.add_argument(
+        "--tanpa-dialog",
+        action="store_true",
+        help="jangan menyapa, mengumumkan mulai ukur, atau membacakan hasil",
+    )
     tambah_argumen_broker(ap)
     args = ap.parse_args()
     # Bawaan simulasi (sesi 16): google hanya bila diminta dan kredensial ada (periksa di atas).
@@ -271,6 +347,8 @@ def main():
         return
     p = buat_penerbit(args, NAMA)
     lay = buat_layanan(p, mode)
+    if not args.tanpa_dialog:
+        Dialog(p, lay)
     try:
         if args.uji_dengar:
             for _ in range(args.uji_dengar):

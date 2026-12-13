@@ -221,3 +221,24 @@ def test_normalisasi_frame_kosong_tanpa_peringatan():
         warnings.simplefilter("error")
         out = normalize_landmarks_seq(seq)
     assert np.isnan(out[1]).all() and np.isfinite(out[[0, 2]]).all()
+
+
+def test_ke_grid_dan_buang_window_gagal_lebih_10_persen():
+    from layanan.inferensi import ke_grid
+
+    # Kamera 30 fps dengan celah 0,5 detik di tengah: titik grid di celah menjadi NaN.
+    t = np.concatenate([np.arange(0, 3, 1 / FS), np.arange(3.5, 6, 1 / FS)])
+    seq = np.zeros((t.size, 68, 2), np.float32)
+    g = ke_grid(t, seq, FS)
+    assert g.shape[0] == int(np.floor(t[-1] * FS)) + 1
+    gagal = np.isnan(g).any(axis=(1, 2))
+    assert 13 <= gagal.sum() <= 16
+    valid = ~gagal
+    lm = np.nan_to_num(g)
+    semua = jendela_landmark(lm, 90, 15)
+    tersaring = jendela_landmark(lm, 90, 15, valid, 0.10)
+    assert 0 < len(tersaring) < len(semua)
+
+
+def test_bawaan_fase_ukur_120_detik():
+    assert SetelanInferensi().durasi_s == 120.0 and SetelanInferensi().maks_gagal == 0.10

@@ -79,7 +79,7 @@ Software-Architecture/
 │   ├── validasi/              uji pendahuluan V1 sampai V7 (keluaran di luar repo)
 │   ├── bench_jetson.py, cek_jetson.sh, pratinjau_kamera.sh, banding_trtexec.py   perkakas Jetson
 │   └── e2e_putar_ulang.py     uji ujung ke ujung lewat mosquitto
-├── requirements/              daftar paket per lingkungan; beku/ berisi lingkungan yang dibekukan
+├── requirements/              daftar paket per lingkungan (lingkungan beku di docs/lingkungan/)
 ├── config/                    konfigurasi inferensi dan contoh jalur data lokal
 ├── tests/                     uji pytest (tanpa data peserta atau dataset)
 ├── inference.py, train.py     jalur era GEMASTIK, dipertahankan sebagai arsip
@@ -92,8 +92,8 @@ Software-Architecture/
 
 | Lingkungan | Python | Akselerator | Paket utama | Berkas |
 | --- | --- | --- | --- | --- |
-| Laptop Windows 11 (`.venv-gpu`) | 3.12.7 | RTX 4050 Laptop, CUDA 12.4 dari wheel torch, cuDNN 9.1 | torch 2.5.1+cu124, OpenCV 4.10.0 (contrib), dlib-bin 20.0.1, ONNX Runtime 1.18.1 (CPU) | [docs/setup-windows.md](docs/setup-windows.md), [requirements/beku/laptop-venv-gpu.txt](requirements/beku/laptop-venv-gpu.txt) |
-| Jetson Orin Nano Super (`~/venv-moodin`) | 3.12.3 | L4T R39.2.2, CUDA 13.3, TensorRT 11.4 (`/usr/bin/trtexec`) | OpenCV 4.6.0 dan NumPy 1.26.4 dari apt, ONNX Runtime 1.32.0 (CPU), dlib 20.0.1, tanpa torch | [requirements/jetson-layanan.txt](requirements/jetson-layanan.txt), [requirements/beku/jetson-venv-moodin.txt](requirements/beku/jetson-venv-moodin.txt) |
+| Laptop Windows 11 (`.venv-gpu`) | 3.12.7 | RTX 4050 Laptop, CUDA 12.4 dari wheel torch, cuDNN 9.1 | torch 2.5.1+cu124, OpenCV 4.10.0 (contrib), dlib-bin 20.0.1, ONNX Runtime 1.18.1 (CPU) | [docs/setup-windows.md](docs/setup-windows.md), [docs/lingkungan/beku_laptop-venv-gpu.txt](docs/lingkungan/beku_laptop-venv-gpu.txt) |
+| Jetson Orin Nano Super (`~/venv-moodin`) | 3.12.3 | L4T R39.2.2, CUDA 13.3, TensorRT 11.4 (`/usr/bin/trtexec`) | OpenCV 4.6.0 dan NumPy 1.26.4 dari apt, ONNX Runtime 1.32.0 (CPU), dlib 20.0.1, tanpa torch | [requirements/jetson-layanan.txt](requirements/jetson-layanan.txt), [docs/lingkungan/beku_jetson-venv-moodin.txt](docs/lingkungan/beku_jetson-venv-moodin.txt) |
 
 Di Jetson, venv dibuat dengan `--system-site-packages` agar OpenCV apt (dengan GStreamer) terpakai. Jangan memasang `opencv-python` atau variannya, NumPy 2, torch dari PyPI, atau mediapipe tanpa `--no-deps` di venv Jetson; daftar lengkap ada di `requirements/jetson-layanan.txt`. Langkah pemasangan dan penanganan masalah ada di [runbook Jetson](https://github.com/MoodInBME/Hardware-Connections/blob/main/docs/runbook-jetson.md).
 

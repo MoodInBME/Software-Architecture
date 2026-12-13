@@ -318,7 +318,7 @@ def main():
         default=bawaan("models", "shape_predictor_68_face_landmarks.dat"),
     )
     ap.add_argument(
-        "--yunet-model", default=bawaan("models", "face_detection_yunet_2023mar.onnx")
+        "--yunet-model", default=bawaan("models", "face_detection_yunet_2026may.onnx")
     )
     ap.add_argument("--keluaran", default=bawaan("runs", "disfa"))
     ap.add_argument("--subjek", nargs="*", help="mis. SN001 SN002; bawaan semua")

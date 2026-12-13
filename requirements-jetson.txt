@@ -30,5 +30,5 @@ protobuf>=4.25.8,<5
 paho-mqtt==2.1.0
 
 # ---- Deteksi wajah (pilih salah satu, urutan prioritas) ----
-# mediapipe==0.10.14      # Coba dulu; kemungkinan gagal di ARM64
+# mediapipe==0.10.18      # Coba dulu; kemungkinan gagal di ARM64
 # dlib                    # Fallback jika mediapipe gagal (butuh cmake)

@@ -1,10 +1,20 @@
 """Layanan cuaca: tomorrow.io (Realtime API v4) -> moodin/weather/current (retained).
 
 Mode (``--mode`` atau variabel ``MOODIN_CUACA``; bawaan ``mati``):
-  * ``mati``      tidak ada permintaan jaringan; layanan berhenti dengan pesan.
+  * ``mati``      tidak ada permintaan jaringan; pesan cuaca retained di broker dihapus, lalu
+                  layanan berhenti.
   * ``simulasi``  nilai sintetis yang berubah pelan, ``source`` = ``simulasi``.
-  * ``tomorrow``  permintaan ke api.tomorrow.io. Kunci dari ``TOMORROW_API_KEY``; lokasi dari
-                  ``--lokasi`` atau ``MOODIN_LOKASI`` (``lintang,bujur``).
+  * ``tomorrow``  permintaan ke api.tomorrow.io (data nyata, ``source`` = ``tomorrow.io``).
+                  Kunci dari ``TOMORROW_API_KEY``; lokasi dari ``--lokasi`` atau ``MOODIN_LOKASI``
+                  (``lintang,bujur``).
+  * ``otomatis``  ``tomorrow`` bila ``TOMORROW_API_KEY`` ada, selain itu ``simulasi``. Mode
+                  terpilih dicetak, kunci tidak.
+
+Sumber selalu jujur: ``source`` = ``simulasi`` hanya dari KlienSimulasi, ``tomorrow.io`` hanya
+dari respons tomorrow.io. Cache berkas dari sumber lain (misalnya sisa mode simulasi) tidak
+dipakai, dan saat mulai pesan retained lama dihapus dulu. Tanpa itu, pesan cuaca simulasi yang
+di-retain broker tetap terkirim ke UI setelah layanan pindah ke mode nyata atau mati, dan UI
+menandai seluruh layar sebagai simulasi (log Jetson 7 Des, J8).
 
 Permintaan dibatasi oleh ``--interval-s`` (bawaan 900 s, jauh di bawah batas paket gratis).
 Hasil terakhir disimpan di memori dan, bila ``--cache`` diberi, di berkas JSON di luar repo
@@ -13,6 +23,7 @@ Hasil terakhir disimpan di memori dan, bila ``--cache`` diberi, di berkas JSON d
 menyamarkannya.
 
     python -m layanan.cuaca --mode simulasi --tanpa-broker --detik 3 --interval-s 1
+    python -m layanan.cuaca --mode otomatis --lokasi=-7.2819,112.7949
     python -m layanan.cuaca --mode tomorrow --lokasi=-7.2819,112.7949 --cache D:/moodin_runs/cuaca.json
 """
 
@@ -42,7 +53,8 @@ NAMA = "moodin-sw-cuaca"
 ENV_MODE = "MOODIN_CUACA"
 ENV_KUNCI = "TOMORROW_API_KEY"
 ENV_LOKASI = "MOODIN_LOKASI"
-MODE = ("mati", "simulasi", "tomorrow")
+MODE = ("mati", "simulasi", "tomorrow", "otomatis")
+SUMBER_NYATA = "tomorrow.io"
 URL = "https://api.tomorrow.io/v4/weather/realtime"
 
 # Kode cuaca tomorrow.io ke label singkat Indonesia untuk layar cermin.
@@ -112,11 +124,13 @@ def urai_respons(d: dict) -> dict:
         "weather_code": kode,
         "condition": kondisi(kode),
         "observed_at": observed,
-        "source": "tomorrow.io",
+        "source": SUMBER_NYATA,
     }
 
 
 class KlienTomorrow:
+    sumber = SUMBER_NYATA
+
     def __init__(self, kunci: str, lat: float, lon: float, batas_waktu_s: float = 10.0):
         if not kunci:
             raise SystemExit(
@@ -149,6 +163,8 @@ class KlienTomorrow:
 
 
 class KlienSimulasi:
+    sumber = topics.SOURCE_SIMULATION
+
     def __init__(self):
         self.t0 = time.time()
 
@@ -168,15 +184,19 @@ class KlienSimulasi:
 class Cache:
     """Data cuaca terakhir di memori dan opsional di berkas. Tidak menyimpan kunci."""
 
-    def __init__(self, berkas: str | None = None):
+    def __init__(self, berkas: str | None = None, sumber: str | None = None):
         self.berkas = Path(berkas) if berkas else None
         self.isi: dict | None = None
         self.diambil_ms: int | None = None
         if self.berkas and self.berkas.exists():
             try:
                 d = json.loads(self.berkas.read_text(encoding="utf-8"))
-                self.isi, self.diambil_ms = d["isi"], int(d["diambil_ms"])
-            except (ValueError, KeyError, TypeError) as e:
+                isi, diambil = d["isi"], int(d["diambil_ms"])
+                if sumber is not None and isi.get("source") != sumber:
+                    log(NAMA, f"cache {self.berkas} dari sumber {isi.get('source')!r}, diabaikan")
+                else:
+                    self.isi, self.diambil_ms = isi, diambil
+            except (ValueError, KeyError, TypeError, AttributeError) as e:
                 log(NAMA, f"cache {self.berkas} tidak terbaca, diabaikan: {e}")
 
     def simpan(self, isi: dict) -> None:
@@ -227,6 +247,13 @@ class LayananCuaca:
         return ev
 
 
+def pilih_mode(mode: str, kunci: str | None) -> str:
+    """Mode efektif. ``otomatis`` menjadi ``tomorrow`` hanya bila kunci tidak kosong."""
+    if mode == "otomatis":
+        return "tomorrow" if kunci else "simulasi"
+    return mode
+
+
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -242,10 +269,16 @@ def main():
     )
     tambah_argumen_broker(ap)
     args = ap.parse_args()
-    mode = mode_dari_env(ENV_MODE, MODE, "mati", args.mode)
+    mode = pilih_mode(
+        mode_dari_env(ENV_MODE, MODE, "mati", args.mode), os.environ.get(ENV_KUNCI)
+    )
     if mode == "mati":
-        log(NAMA, f"mode mati; set {ENV_MODE}=simulasi atau tomorrow untuk menyalakan.")
+        p = buat_penerbit(args, NAMA)
+        p.hapus_retained(topics.TOPIC_WEATHER_CURRENT)
+        p.tutup()
+        log(NAMA, f"mode mati; cuaca retained dihapus. Set {ENV_MODE}=otomatis untuk menyalakan.")
         return
+    log(NAMA, f"mode {mode}")
     if args.cache:
         from scripts.validasi._umum import pastikan_di_luar_repo
 
@@ -256,7 +289,8 @@ def main():
     else:
         klien = KlienSimulasi()
     p = buat_penerbit(args, NAMA)
-    lay = LayananCuaca(p, klien, Cache(args.cache), args.interval_s)
+    p.hapus_retained(topics.TOPIC_WEATHER_CURRENT)
+    lay = LayananCuaca(p, klien, Cache(args.cache, klien.sumber), args.interval_s)
     mulai = time.monotonic()
     try:
         while True:

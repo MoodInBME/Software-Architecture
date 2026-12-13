@@ -1,10 +1,16 @@
-# Jalur stres (HRV). Kode kartu keputusan: KK-HRV dan KK-JENDELA menunggu bimbingan.
+# Jalur stres (HRV). Keputusan bimbingan 8 Des 2026: window 120 detik, sembilan fitur.
 hrv:
-  # KK-HRV, menunggu konfirmasi: LF, HF, LF/HF menggantikan StdHR dan SD2.
-  fitur: [mean_nn, sdnn, rmssd, mean_hr, lf, hf, lf_hf]
-  # KK-JENDELA: semua panjang dihitung, belum dipilih. Fitur frekuensi hanya untuk jendela >= min_lf_s.
+  # sembilan = MeanNN, SDNN, RMSSD, MeanHR, StdHR, SD2, LF, HF, LF/HF.
+  # frekuensi_saja = LF, HF, LF/HF. Tafsiran ini ditanyakan ke Bu Nada 14 Des (TANYA).
+  # Kunci "fitur" berisi daftar eksplisit menimpa pilihan ini (untuk eksperimen).
+  fitur_hrv: sembilan
+  # Window utama untuk cermin dan data primer.
+  jendela_utama_s: 120
+  # Panjang yang dihitung V4 untuk uji sensitivitas. Fitur frekuensi hanya pada window >= min_lf_s.
   jendela_s: [60, 90, 120]
-  # 120 s mengikuti Shaffer dan Ginsberg 2017; 90 s boleh dengan catatan (Baek 2015).
+  # 120 s mengikuti Shaffer dan Ginsberg 2017 (LF minimal 2 menit). Alali 2024: HF dan LF/HF
+  # baru r > 0,7 terhadap 5 menit pada potongan 3 menit, jadi kesesuaian HF dan LF/HF terhadap
+  # ECG dilaporkan terpisah.
   min_lf_s: 120
   fs_puncak: 256 # Hz, interpolasi kubik sebelum deteksi puncak; null = laju asli
   metode_frekuensi: welch # welch | lombscargle
@@ -19,9 +25,10 @@ hrv:
   cek_harmonik: false
 
 baseline:
-  # Baseline per subjek dari detik awal sesi istirahat; jendela uji tidak tumpang tindih dengannya.
+  # UBFC-Phys: baseline per subjek dari detik awal T1; window test tidak tumpang tindih dengannya.
+  # Data primer memakai fase istirahat awal (config/protokol_lab.yaml).
   durasi_s: 90
 
 fase_ukur:
-  # Hitung mundur pengukuran di cermin. Ikut KK-JENDELA; nilai ini hanya bawaan demo.
-  durasi_s: 60
+  # Hitung mundur pengukuran di cermin, sama dengan window utama.
+  durasi_s: 120

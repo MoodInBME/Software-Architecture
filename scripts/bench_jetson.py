@@ -15,7 +15,7 @@ Tidak ada frame yang disimpan; keluaran hanya JSON ringkasan.
 
     python3 scripts/bench_jetson.py --detik 300 --kamera /dev/video0 \\
         --dlib-model ~/models/shape_predictor_68_face_landmarks.dat \\
-        --yunet-model ~/models/face_detection_yunet_2023mar.onnx \\
+        --yunet-model ~/models/face_detection_yunet_2026may.onnx \\
         --stgcn-onnx ~/moodin_runs/onnx/stgcn_b3_T90_lipatan0_fp32.onnx \\
         --stcrppg-onnx ~/moodin_runs/onnx/stcrppg_acak_fp16.onnx \\
         --keluaran ~/moodin_runs/jetson

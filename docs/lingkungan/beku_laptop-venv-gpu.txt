@@ -1,8 +1,9 @@
-# Lingkungan laptop yang dibekukan (pip freeze --local), 7 Desember 2026, sesi Cowork 17.
+# Lingkungan laptop yang dibekukan (pip freeze --local), 7 Desember 2026, sesi Cowork 17; diperbarui 13 Desember 2026
+# (sesi 19: filelock 4.3.3, setuptools 84.2.1, mediapipe 0.10.18 lewat --no-deps).
 # Windows 11, Python 3.12.7, GPU RTX 4050 Laptop (driver 621.47), torch 2.5.1+cu124 (CUDA 12.4,
 # cuDNN 9.1.0 dari wheel), OpenCV 4.10.0, dlib-bin 20.0.1.post1, ONNX Runtime 1.18.1 (CPU).
 # Pasang ulang mengikuti docs/setup-windows.md; torch dan torchvision dari indeks cu124:
-#   python -m pip install -r requirements/beku/laptop-venv-gpu.txt --extra-index-url https://download.pytorch.org/whl/cu124
+#   python -m pip install -r docs/lingkungan/beku_laptop-venv-gpu.txt --extra-index-url https://download.pytorch.org/whl/cu124
 # Berkas ini catatan, bukan sumber pin utama; pin utama tetap requirements/constraints.txt.
 
 absl-py==2.1.0
@@ -13,7 +14,7 @@ coloredlogs==15.0.1
 contourpy==1.3.3
 cycler==0.12.1
 dlib-bin==20.0.1.post1
-filelock==4.2.4
+filelock==4.3.3
 flatbuffers==24.3.25
 fonttools==4.68.0
 fsspec==2026.9.0
@@ -24,7 +25,7 @@ joblib==1.6.0
 kiwisolver==1.5.1
 MarkupSafe==3.0.3
 matplotlib==3.9.2
-mediapipe==0.10.14
+mediapipe==0.10.18
 ml_dtypes==0.5.4
 mpmath==1.3.0
 networkx==3.7
@@ -49,7 +50,7 @@ PyYAML==6.0.2
 scikit-learn==1.5.2
 scipy==1.13.1
 seaborn==0.13.2
-setuptools==78.1.0
+setuptools==84.2.1
 sympy==1.13.1
 threadpoolctl==3.8.0
 torch==2.5.1+cu124

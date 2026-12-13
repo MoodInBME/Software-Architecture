@@ -268,3 +268,44 @@ def test_kunci_disamarkan_dan_wajib():
     with pytest.raises(SystemExit):
         C.urai_lokasi("100,200")
     assert C.urai_lokasi("-7.28,112.79") == (-7.28, 112.79)
+
+
+def test_cuaca_mode_otomatis_dan_cache_sumber_lain_diabaikan(tmp_path):
+    assert C.pilih_mode("otomatis", "kunci") == "tomorrow"
+    assert C.pilih_mode("otomatis", "") == "simulasi" and C.pilih_mode("otomatis", None) == "simulasi"
+    assert C.pilih_mode("mati", "kunci") == "mati"
+    berkas = tmp_path / "cuaca.json"
+    C.Cache(str(berkas)).simpan(C.KlienSimulasi().ambil())
+    # Cache simulasi tidak boleh terbit sebagai data nyata setelah pindah ke tomorrow.
+    assert C.Cache(str(berkas), C.SUMBER_NYATA).isi is None
+    assert C.Cache(str(berkas), topics.SOURCE_SIMULATION).isi["source"] == "simulasi"
+
+
+def test_hapus_retained_cuaca_lama():
+    p = PenerbitMemori(SID)
+    C.LayananCuaca(p, C.KlienSimulasi(), C.Cache(), 900).siklus()
+    assert topics.TOPIC_WEATHER_CURRENT in p.retained
+    p.hapus_retained(topics.TOPIC_WEATHER_CURRENT)
+    dapat = []
+    p.langgan(topics.TOPIC_WEATHER_CURRENT, 1, dapat.append)
+    assert dapat == []
+
+
+def test_dialog_sapaan_mulai_dan_bacakan_hasil():
+    import time as _t
+
+    from communication.contracts import UiCommand
+    from layanan import suara as Su
+
+    p = PenerbitMemori(SID)
+    lay = Su.buat_layanan(p, "simulasi")
+    d = Su.Dialog(p, lay)
+    p.terbit(topics.TOPIC_UI_COMMAND, UiCommand(session_id="ui", command="wake").to_json(), 1)
+    p.terbit(topics.TOPIC_UI_COMMAND, UiCommand(session_id="ui", command="start_session").to_json(), 1)
+    hasil = {"mood_label": "Rileks", "stress_label": "Normal", "heart_rate_bpm": 71.6, "simulated": True}
+    p.terbit(topics.TOPIC_INFERENCE_RESULT, json.dumps(hasil), 1)
+    _t.sleep(0.2)
+    assert d.diucapkan[0] == Su.KALIMAT_SAPAAN and d.diucapkan[1] == Su.KALIMAT_MULAI
+    assert d.diucapkan[2].startswith("Ini hasil simulasi.") and "rileks" in d.diucapkan[2]
+    assert "72 per menit" in d.diucapkan[2] and "bukan diagnosis" in d.diucapkan[2]
+    assert "Data belum cukup" in Su.kalimat_hasil({"quality_passed": False, "mood_label": "Netral"})

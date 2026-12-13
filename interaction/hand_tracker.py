@@ -1,4 +1,4 @@
-"""Pembungkus MediaPipe Hands 0.10.14 (``mp.solutions.hands``) untuk satu tangan.
+"""Pembungkus MediaPipe Hands 0.10.18 (``mp.solutions.hands``) untuk satu tangan.
 
 Frame hanya diproses di memori dan tidak disimpan. Impor mediapipe ditunda agar
 modul lain di paket ini tetap bisa diuji tanpa mediapipe.
@@ -19,7 +19,7 @@ class PelacakTangan:
         import mediapipe as mp
 
         if not hasattr(mp, "solutions"):
-            raise RuntimeError("mediapipe tanpa mp.solutions; pasang mediapipe==0.10.14")
+            raise RuntimeError("mediapipe tanpa mp.solutions; pasang mediapipe==0.10.18")
         self._hands = mp.solutions.hands.Hands(
             static_image_mode=False,
             max_num_hands=1,

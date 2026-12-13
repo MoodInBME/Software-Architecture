@@ -16,11 +16,11 @@ numpy
 scipy
 
 # ---- Visi komputer: SATU paket OpenCV saja ----
-# opencv-contrib-python dipilih karena mediapipe 0.10.14 memintanya; jangan
+# opencv-contrib-python dipilih karena mediapipe 0.10.18 memintanya; jangan
 # pasang opencv-python atau opencv-python-headless di venv yang sama.
 opencv-contrib-python
 
-# ---- Dependensi runtime mediapipe 0.10.14 (mediapipe dipasang --no-deps) ----
+# ---- Dependensi runtime mediapipe 0.10.18 (mediapipe dipasang --no-deps) ----
 # jax, jaxlib, dan sounddevice dari metadata mediapipe tidak dipasang;
 # solutions.face_mesh dan solutions.hands tidak mengimpornya (diuji 22 Nov 2026).
 absl-py

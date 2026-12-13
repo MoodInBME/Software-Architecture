@@ -19,7 +19,7 @@ scipy>=1.10,<1.14         # butter/sosfiltfilt di postprocessing
 
 # ---- Visi komputer & wajah ----
 opencv-python>=4.8,<4.11
-mediapipe==0.10.14        # FaceMesh: pengganti dlib (ROI + landmark ST-GCN)
+mediapipe==0.10.18        # FaceMesh: pengganti dlib (ROI + landmark ST-GCN)
 
 # ---- Konfigurasi & utilitas ----
 PyYAML>=6.0
@@ -33,7 +33,7 @@ seaborn>=0.13
 
 # ---- Ekspor / kuantisasi edge (deployment/) ----
 onnx>=1.22,<1.23
-protobuf>=4.25.8,<5     # <5: syarat mediapipe 0.10.14
+protobuf>=4.25.8,<5     # <5: syarat mediapipe 0.10.18
 onnxruntime>=1.17,<1.19
 
 # ---- Kontrak IPC dengan Interface-App (MQTT, ADR-10) ----

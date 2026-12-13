@@ -22,7 +22,7 @@ class FaceMeshVideoProcessor:
                  min_det_conf=0.5, margin=0.15, pad_mode="edge"):
         if mp is None:
             raise ImportError(
-                "mediapipe belum terpasang. Jalankan: pip install mediapipe==0.10.14"
+                "mediapipe belum terpasang. Jalankan: pip install mediapipe==0.10.18"
             )
         self.target_size = target_size
         self.seq_length = int(seq_length)

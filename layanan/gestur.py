@@ -10,6 +10,12 @@ Frame dan titik sendi hanya ada di memori selama satu iterasi (ADR-14); yang dit
 posisi kursor dan jenis peristiwa. Layanan mendengarkan ``moodin/ui/command``: ``start_session``
 dan ``show_capture`` menyalakan fase ukur (gestur diam), perintah lain mematikannya.
 
+Bawaan ``--kamera`` adalah ``sim`` (laptop tidak gagal tanpa argumen), atau nilai variabel
+lingkungan ``MOODIN_GESTUR_KAMERA``. Jetson memberi ``csi:0`` (IMX219-120) lewat
+``scripts/jalan_jetson.sh``. ``--mode-dokumentasi`` (ditambah ``MOODIN_MODE_DOKUMENTASI=1``)
+menampilkan pratinjau dengan 21 titik tangan untuk tangkapan layar peneliti; frame tetap tidak
+disimpan (``layanan/dokumentasi.py``, adendum ADR-14).
+
     python -m layanan.gestur --kamera sim --tanpa-broker --detik 8
     python -m layanan.gestur --kamera webcam:0
     python3 -m layanan.gestur --kamera csi:0 --lebar 1280 --tinggi 720
@@ -18,6 +24,7 @@ dan ``show_capture`` menyalakan fase ukur (gestur diam), perintah lain mematikan
 from __future__ import annotations
 
 import argparse
+import os
 import time
 from dataclasses import dataclass
 
@@ -30,6 +37,7 @@ from interaction.gesture_state import MesinGestur, PenomorPeristiwa, SetelanGest
 from layanan._umum import Penerbit, buat_penerbit, log, tambah_argumen_broker
 
 NAMA = "moodin-sw-gestur"
+ENV_KAMERA = "MOODIN_GESTUR_KAMERA"
 PERINTAH_FASE_UKUR = {"start_session", "show_capture"}
 
 
@@ -163,14 +171,18 @@ def jalankan(args) -> dict:
     spes = urai_kamera(args.kamera)
     p = buat_penerbit(args, NAMA)
     lay = LayananGestur(p)
-    kamera = pelacak = sim = None
+    kamera = pelacak = sim = pratinjau = None
     if spes.jenis == "sim":
         sim = TanganSimulasi()
     else:
         from interaction.hand_tracker import PelacakTangan
+        from layanan.dokumentasi import Pratinjau, diizinkan
 
         kamera = KameraOpenCV(spes, args.lebar, args.tinggi, args.fps)
         pelacak = PelacakTangan()
+        if diizinkan(getattr(args, "mode_dokumentasi", False)):
+            pratinjau = Pratinjau(NAMA)
+            log(NAMA, "MODE DOKUMENTASI menyala: pratinjau tampil, frame tidak disimpan")
     jeda = 1.0 / args.fps
     mulai = time.monotonic()
     n_frame = 0
@@ -186,6 +198,10 @@ def jalankan(args) -> dict:
                     time.sleep(0.1)
                     continue
                 lm, skor = pelacak.proses(rgb)
+                if pratinjau is not None:
+                    h, w = rgb.shape[:2]
+                    px = None if lm is None else np.asarray(lm) * [w, h]
+                    pratinjau.tampil(np.ascontiguousarray(rgb[:, :, ::-1]), px)
                 del rgb
             lay.langkah(lm, skor, t)
             n_frame += 1
@@ -198,6 +214,8 @@ def jalankan(args) -> dict:
             kamera.tutup()
         if pelacak is not None:
             pelacak.tutup()
+        if pratinjau is not None:
+            pratinjau.tutup()
         p.tutup()
     durasi = time.monotonic() - mulai
     hasil = {
@@ -214,7 +232,14 @@ def main():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument(
-        "--kamera", default="sim", help="webcam:N, csi:N, atau sim (bawaan)"
+        "--kamera",
+        default=os.environ.get(ENV_KAMERA, "sim"),
+        help=f"webcam:N, csi:N, atau sim (bawaan sim, atau {ENV_KAMERA})",
+    )
+    ap.add_argument(
+        "--mode-dokumentasi",
+        action="store_true",
+        help="pratinjau berlandmark untuk tangkapan layar peneliti; butuh MOODIN_MODE_DOKUMENTASI=1",
     )
     ap.add_argument("--lebar", type=int, default=640)
     ap.add_argument("--tinggi", type=int, default=480)

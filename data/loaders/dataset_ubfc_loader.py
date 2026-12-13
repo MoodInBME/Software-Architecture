@@ -124,7 +124,10 @@ class UBFCrPPGDataset(Dataset):
     def __getitem__(self, idx):
         pi, start = self.index[idx]
         sample = self._load_sample(self.paths[pi])
-        video = sample["video"].float()   # (C,T,H,W)
+        video = sample["video"]           # (C,T,H,W)
+        # Prepare sesi 19 (scripts/stc_rppg/siapkan_ubfc_rppg.py) menyimpan uint8 agar
+        # cache 33 subjek muat di RAM laptop; prepare lama menyimpan float32 [0, 1].
+        video = video.float() / 255.0 if video.dtype == torch.uint8 else video.float()
         ppg = sample["ppg"].float()       # (T,)
 
         vclip = self._fix_len(video[:, start:start + self.clip_len], self.clip_len, dim=1)

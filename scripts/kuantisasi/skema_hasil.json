@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Hasil banding keluaran model terkuantisasi terhadap ONNX FP32",
+  "type": "object",
+  "required": ["versi_skema", "model", "presisi", "onnx_fp32", "kandidat", "masukan", "n_masukan", "selisih_maks", "selisih_mean", "waktu_utc"],
+  "properties": {
+    "versi_skema": {"const": 1},
+    "model": {"enum": ["stgcn", "stcrppg"]},
+    "presisi": {"type": "string", "description": "fp32_trt, fp16_trt, fp16_ort, int8_ort"},
+    "onnx_fp32": {"type": "string"},
+    "sha256_onnx_fp32": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+    "kandidat": {"type": "string", "description": "engine TensorRT atau ONNX kandidat"},
+    "sha256_kandidat": {"type": ["string", "null"]},
+    "masukan": {"enum": ["sintetis"]},
+    "perangkat": {"type": "string"},
+    "mesin": {"type": "string"},
+    "waktu_utc": {"type": "string"},
+    "detik_banding": {"type": "number"},
+    "n_masukan": {"type": "integer", "minimum": 1},
+    "selisih_maks": {"type": "number", "minimum": 0},
+    "selisih_mean": {"type": "number", "minimum": 0},
+    "ccc_terhadap_fp32": {
+      "type": "object",
+      "properties": {"valence": {"type": "number"}, "arousal": {"type": "number"}}
+    },
+    "delta_ccc": {
+      "type": "object",
+      "properties": {"valence": {"type": "number"}, "arousal": {"type": "number"}}
+    },
+    "delta_hr_bpm": {
+      "type": "object",
+      "properties": {"maks": {"type": "number"}, "mean": {"type": "number"}}
+    }
+  },
+  "allOf": [
+    {"if": {"properties": {"model": {"const": "stgcn"}}}, "then": {"required": ["ccc_terhadap_fp32", "delta_ccc"]}},
+    {"if": {"properties": {"model": {"const": "stcrppg"}}}, "then": {"required": ["delta_hr_bpm"]}}
+  ]
+}

@@ -4,7 +4,7 @@ Kursor dan pemilihan di layar cermin tanpa sentuhan. Status: **usulan** (ADR-16 
 
 ## Alur
 
-1. `hand_tracker.PelacakTangan`: MediaPipe Hands 0.10.14 (`mp.solutions.hands`, satu tangan, `model_complexity=0`) memberi 21 titik sendi per frame. Frame hanya diproses di memori.
+1. `hand_tracker.PelacakTangan`: MediaPipe Hands 0.10.18 (`mp.solutions.hands`, satu tangan, `model_complexity=0`) memberi 21 titik sendi per frame. Frame hanya diproses di memori.
 2. `gesture_features`: titik digeser relatif ke pergelangan dan dibagi ukuran telapak; rasio cubit (ujung ibu jari ke ujung telunjuk); jari lurus; telapak terbuka.
 3. `one_euro.OneEuro2D`: peredam getar kursor (Casiez dkk., CHI 2012).
 4. `gesture_state.MesinGestur`: keadaan diam, menunjuk, memilih. Cubit dengan histeresis dua ambang mengirim `select` sekali; telapak terbuka ditahan 1 detik mengirim `back`; tangan hilang mengirim `hand_lost`; selama fase ukur tidak ada peristiwa. Kursor diambil dari pangkal telunjuk (titik 5) agar tidak bergeser saat mencubit.

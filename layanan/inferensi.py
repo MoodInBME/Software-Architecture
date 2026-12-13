@@ -5,7 +5,10 @@ Dipakai untuk halaman uji pendahuluan di laptop (dan nanti Jetson). Berbeda deng
 
   1. wajah dideteksi YuNet tiap ``--tiap`` frame dan dilacak di antaranya; 68 landmark dlib;
   2. landmark dinormalisasi per frame (pusat centroid, skala jarak sudut mata luar) seperti
-     data latih AFEW-VA, lalu dipotong jendela 90 frame geser 15;
+     data training AFEW-VA, diletakkan pada grid 30 Hz dari timestamp frame, celah diisi
+     frame valid terdekat (``fill_missing``, sama dengan data training), lalu dipotong window
+     90 frame geser 15. Window dengan frame gagal lebih dari ``maks_gagal`` (10 persen,
+     keputusan bimbingan 8 Des) dibuang;
   3. ST-GCN b3 (ONNX) memberi valensi dan arousal per jendela; reratanya dipetakan ke lima
      kategori Tabel 3.3 dengan ``mood_rules``;
   4. HR dari CHROM pada rerata RGB pipi, karena STC-rPPG belum dilatih.
@@ -22,7 +25,11 @@ cukup, ulangi", bukan kategori. Ambang bawaan bersifat sementara dan belum dival
 Tingkat stres tidak dihitung: MLP ordinal menunggu Gate A dan ADR-18. Tidak ada frame,
 landmark, atau sinyal mentah yang disimpan atau dikirim; yang keluar hanya angka agregat.
 
-    python -m layanan.inferensi --mode sim --tanpa-broker --detik 70
+``--mode-dokumentasi`` (ditambah ``MOODIN_MODE_DOKUMENTASI=1``) menampilkan pratinjau kamera
+dengan 68 landmark untuk tangkapan layar peneliti sendiri; frame tidak pernah disimpan
+(``layanan/dokumentasi.py``, adendum ADR-14). Mati secara default.
+
+    python -m layanan.inferensi --mode sim --tanpa-broker --detik 130
     python -m layanan.inferensi --mode nyata --kamera webcam:0 --stgcn-onnx D:/moodin_runs/v6_kuantisasi/stgcn_b3_T90_lipatan0_fp32.onnx
 """
 
@@ -55,10 +62,12 @@ MODE = ("sim", "nyata")
 
 @dataclass
 class SetelanInferensi:
-    durasi_s: float = 60.0  # fase_ukur di models/stress/config.yaml (ikut KK-JENDELA)
+    durasi_s: float = 120.0  # fase_ukur di models/stress/config.yaml (window HRV 120 s)
     jendela: int = 90
     geser: int = 15
     fs_seragam: float = 30.0
+    # Window landmark dengan proporsi frame gagal di atas ini dibuang (keputusan 8 Des).
+    maks_gagal: float = 0.10
     # Ambang gerbang mutu sementara; belum divalidasi terhadap data.
     min_wajah: float = 0.8
     min_snr_db: float = -3.0
@@ -112,12 +121,42 @@ def hr_dari_rgb(
     return 60.0 * f_hr, snr_pulsa_db(pulsa, fs, f_hr)
 
 
-def jendela_landmark(lm: np.ndarray, T: int, geser: int) -> np.ndarray:
-    """(N, 2, T, 68) dari deret (F, 68, 2) yang sudah dinormalisasi dan diisi; N bisa 0."""
+def jendela_landmark(
+    lm: np.ndarray, T: int, geser: int, valid: np.ndarray | None = None, maks_gagal: float = 1.0
+) -> np.ndarray:
+    """(N, 2, T, 68) dari deret (F, 68, 2) yang sudah dinormalisasi dan diisi; N bisa 0.
+
+    Bila ``valid`` (F,) diberikan, window dengan proporsi frame tidak valid di atas
+    ``maks_gagal`` dibuang.
+    """
     awal = list(range(0, lm.shape[0] - T + 1, geser))
+    if valid is not None:
+        awal = [s for s in awal if 1.0 - float(valid[s : s + T].mean()) <= maks_gagal]
     if not awal:
         return np.zeros((0, 2, T, 68), np.float32)
     return np.stack([lm[s : s + T].transpose(2, 0, 1) for s in awal]).astype(np.float32)
+
+
+def ke_grid(t: np.ndarray, seq: np.ndarray, fs: float) -> np.ndarray:
+    """Letakkan deret (F, 68, 2) bertimestamp ``t`` (detik) pada grid seragam ``fs`` Hz.
+
+    Tiap titik grid mengambil frame terdekat dalam setengah periode grid; bila tidak ada
+    (kamera tersendat, frame jatuh), titik itu NaN dan dihitung sebagai frame gagal. Frame
+    tanpa landmark juga NaN. Dengan begitu jumlah frame per window selalu sesuai 3 detik,
+    tidak bergantung pada laju kamera yang berubah-ubah.
+    """
+    t = np.asarray(t, np.float64)
+    if t.size == 0:
+        return np.zeros((0, 68, 2), np.float32)
+    tg = t[0] + np.arange(int(np.floor((t[-1] - t[0]) * fs)) + 1) / fs
+    i = np.clip(np.searchsorted(t, tg), 1, t.size - 1) if t.size > 1 else np.zeros(tg.size, int)
+    if t.size > 1:
+        kiri = np.abs(tg - t[i - 1]) <= np.abs(t[i] - tg)
+        i = np.where(kiri, i - 1, i)
+    dekat = np.abs(t[i] - tg) <= 0.5 / fs + 1e-9
+    out = np.asarray(seq, np.float32)[i].copy()
+    out[~dekat] = np.nan
+    return out
 
 
 @dataclass
@@ -168,8 +207,9 @@ class SesiUkur:
                     for v in self.lm
                 ]
             )
-            seq, _valid = fill_missing(normalize_landmarks_seq(seq))
-            x = jendela_landmark(seq, s.jendela, s.geser)
+            seq = ke_grid(np.asarray(self.t), normalize_landmarks_seq(seq), s.fs_seragam)
+            seq, valid = fill_missing(seq)
+            x = jendela_landmark(seq, s.jendela, s.geser, valid, s.maks_gagal)
         lulus = (
             rasio >= s.min_wajah
             and snr is not None
@@ -283,7 +323,7 @@ PENYEDIA_ONNX = ("TensorrtExecutionProvider", "CUDAExecutionProvider", "CPUExecu
 def prediktor_onnx(path: str, potong: int = POTONG_ONNX):
     """Fungsi (N, 2, T, 68) -> (N, 2) dari ST-GCN ONNX (batch dinamis dari v6_kuantisasi).
 
-    Satu sesi 60 detik menghasilkan sekitar 115 jendela. Menjalankan semuanya dalam satu batch
+    Satu sesi 120 detik menghasilkan sekitar 235 window. Menjalankan semuanya dalam satu batch
     membuat arena memori CPU ONNX Runtime tumbuh ratusan MB dan tidak dilepas, sehingga di
     Jetson 8 GB proses bisa dihentikan OOM killer ("Killed"). Karena itu jendela dijalankan per
     ``potong`` dan arena CPU dimatikan. Penyedia dipilih eksplisit (TensorRT, CUDA, CPU) agar
@@ -329,9 +369,13 @@ def jalankan(args) -> dict:
     from data.preprocessing.roi68 import rerata_rgb_roi68
 
     mode = mode_dari_env(ENV_MODE, MODE, "sim", args.mode)
+    pratinjau = None
     p = buat_penerbit(args, NAMA)
     s = SetelanInferensi(
-        durasi_s=args.durasi, min_wajah=args.min_wajah, min_snr_db=args.min_snr_db
+        durasi_s=args.durasi,
+        min_wajah=args.min_wajah,
+        min_snr_db=args.min_snr_db,
+        maks_gagal=args.maks_gagal,
     )
     if mode == "sim":
         prediksi = lambda x: np.tile([[0.4, -0.3]], (len(x), 1))  # noqa: E731
@@ -348,6 +392,11 @@ def jalankan(args) -> dict:
         lay = LayananInferensi(p, prediktor_onnx(args.stgcn_onnx), s)
         kamera = KameraOpenCV(urai_kamera(args.kamera), 640, 480, 30)
         jalur = Jalur(args.dlib_model, args.yunet_model)
+        from layanan.dokumentasi import Pratinjau, diizinkan
+
+        if diizinkan(args.mode_dokumentasi):
+            pratinjau = Pratinjau(NAMA)
+            log(NAMA, "MODE DOKUMENTASI menyala: pratinjau tampil, frame tidak disimpan")
         pelacak = Pelacak(
             lambda fr: jalur.kotak_yunet(fr[0]),
             lambda fr, k: jalur.bentuk(fr[1], k),
@@ -379,6 +428,8 @@ def jalankan(args) -> dict:
                 if lay.aktif:
                     lm, _ = pelacak.langkah((bgr, rgb_frame))
                 rgb = rerata_rgb_roi68(bgr, lm) if lm is not None else None
+                if pratinjau is not None:
+                    pratinjau.tampil(bgr, lm)
                 del bgr, rgb_frame  # tidak ada frame yang disimpan (ADR-14)
             if lay.langkah(t, lm, rgb) is not None:
                 log(NAMA, "hasil sesi terkirim")
@@ -388,6 +439,8 @@ def jalankan(args) -> dict:
     finally:
         if kamera is not None:
             kamera.tutup()
+        if pratinjau is not None:
+            pratinjau.tutup()
         p.tutup()
     return {"frame": n, "hasil": lay.n_hasil}
 
@@ -406,7 +459,16 @@ def main():
     ap.add_argument(
         "--tiap", type=int, default=10, help="deteksi ulang wajah tiap N frame"
     )
-    ap.add_argument("--durasi", type=float, default=60.0, help="lama fase ukur (s)")
+    ap.add_argument("--durasi", type=float, default=120.0, help="lama fase ukur (s)")
+    ap.add_argument(
+        "--maks-gagal", type=float, default=0.10,
+        help="buang window landmark dengan proporsi frame gagal di atas ini",
+    )
+    ap.add_argument(
+        "--mode-dokumentasi",
+        action="store_true",
+        help="pratinjau 68 landmark untuk tangkapan layar peneliti; butuh MOODIN_MODE_DOKUMENTASI=1",
+    )
     ap.add_argument("--min-wajah", type=float, default=0.8)
     ap.add_argument("--min-snr-db", type=float, default=-3.0)
     ap.add_argument(
