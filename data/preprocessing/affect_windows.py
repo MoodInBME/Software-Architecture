@@ -25,19 +25,46 @@ import numpy as np
 # Indeks sudut mata luar pada skema iBUG-68 (0-based): 36 (kanan subjek) dan 45 (kiri subjek).
 OUTER_EYE = (36, 45)
 
+# Normalisasi rotasi (naskah Pra-TA revisi 13: garis sudut luar mata dibuat horizontal).
+# BAWAAN MATI: bobot ST-GCN yang ada (V2, V6, V7, ONNX di Jetson) dilatih TANPA rotasi.
+# Nyalakan hanya bersama ekstraksi/prepare ulang dan latih ulang, lalu ganti ONNX di Jetson
+# (ISU-184). Satu konstanta ini dipakai jalur training (loader AFEW-VA, DISFA) dan jalur
+# runtime (layanan inferensi, bench), sehingga keduanya tidak bisa berbeda.
+ROTASI_LANDMARK = False
 
-def normalize_landmarks_seq(seq: np.ndarray, eps: float = 1e-6) -> np.ndarray:
-    """Normalisasi per frame: pusat ke centroid, skala dibagi jarak sudut mata luar.
+
+def sudut_roll(seq: np.ndarray) -> np.ndarray:
+    """Sudut garis sudut mata luar (36 ke 45) terhadap horizontal, radian, per frame (T,)."""
+    x = np.asarray(seq, dtype=np.float64)[..., :2]
+    d = x[:, OUTER_EYE[1]] - x[:, OUTER_EYE[0]]
+    return np.arctan2(d[:, 1], d[:, 0])
+
+
+def normalize_landmarks_seq(
+    seq: np.ndarray, eps: float = 1e-6, rotasi: bool | None = None
+) -> np.ndarray:
+    """Normalisasi per frame: pusat ke centroid, (opsional) rotasi, skala jarak sudut mata luar.
 
     Sama dengan `landmark_extraction_mediapipe.normalize_landmarks`, diterapkan pada
-    deret (T, 68, 2). Frame NaN dibiarkan NaN.
+    deret (T, 68, 2). Frame NaN dibiarkan NaN. ``rotasi`` None = ikut ``ROTASI_LANDMARK``;
+    True = tiap frame diputar sehingga titik 36 dan 45 sejajar sumbu x (titik 45 di kanan).
     """
+    if rotasi is None:
+        rotasi = ROTASI_LANDMARK
     x = np.asarray(seq, dtype=np.float32)[..., :2].copy()
     if x.ndim != 3 or x.shape[1] != 68:
         raise ValueError(f"Diharapkan (T, 68, 2), dapat {x.shape}")
     ada = ~np.isnan(x).all(axis=(1, 2))  # frame tanpa landmark sama sekali tetap NaN
     if ada.any():
         x[ada] -= np.nanmean(x[ada], axis=1, keepdims=True)
+    if rotasi:
+        a = -sudut_roll(x)
+        c, s = np.cos(a).astype(np.float32), np.sin(a).astype(np.float32)
+        x = np.stack(
+            [c[:, None] * x[..., 0] - s[:, None] * x[..., 1],
+             s[:, None] * x[..., 0] + c[:, None] * x[..., 1]],
+            axis=-1,
+        )
     io = np.linalg.norm(x[:, OUTER_EYE[0]] - x[:, OUTER_EYE[1]], axis=-1)
     x /= (io + eps)[:, None, None]
     return x

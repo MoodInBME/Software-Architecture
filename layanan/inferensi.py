@@ -17,7 +17,7 @@ Mode (``--mode`` atau ``MOODIN_INFERENSI``; bawaan ``sim``):
   * ``sim``    tanpa kamera dan tanpa model: hasil tetap bertanda ``simulated: true``;
   * ``nyata``  kamera dan model di atas; hasil bertanda ``simulated: false``.
 
-Gerbang mutu (usulan kontrak 2.2.0, ADR-18): bila proporsi frame dengan wajah terlacak di
+Gerbang mutu (kontrak 2.2.0, ADR-18): bila proporsi frame dengan wajah terlacak di
 bawah ``--min-wajah`` atau SNR pulsa di bawah ``--min-snr-db``, hasil dikirim dengan
 ``quality_passed: false``, mood Netral, margin 0, tanpa HR. UI wajib menampilkan "data belum
 cukup, ulangi", bukan kategori. Ambang bawaan bersifat sementara dan belum divalidasi.
@@ -157,6 +157,20 @@ def ke_grid(t: np.ndarray, seq: np.ndarray, fs: float) -> np.ndarray:
     out = np.asarray(seq, np.float32)[i].copy()
     out[~dekat] = np.nan
     return out
+
+
+def snr_berjalan(t: list[float], rgb: list[np.ndarray], fs: float, detik: float = 15.0) -> float | None:
+    """SNR pulsa (dB) dari ``detik`` terakhir untuk badge kualitas selama pengukuran.
+
+    Jendela dipilih dari cap waktu, bukan jumlah frame, karena laju kamera bisa turun. None
+    bila data belum 10 detik atau SNR tidak finite (patch Jetson 13 Des, ISU-183).
+    """
+    if not t:
+        return None
+    ta = np.asarray(t, np.float64)
+    pilih = ta >= ta[-1] - detik
+    _, snr = hr_dari_rgb(ta[pilih], np.asarray(rgb, np.float64)[pilih], fs)
+    return None if snr is None or not np.isfinite(snr) else round(float(snr), 2)
 
 
 @dataclass
@@ -300,7 +314,9 @@ class LayananInferensi:
             if t - self._kualitas_terakhir >= 1.0:
                 self._kualitas_terakhir = t
                 sq = SignalQuality(
-                    session_id=sesi.session_id, face_detected=lm68 is not None
+                    session_id=sesi.session_id,
+                    face_detected=lm68 is not None,
+                    snr_db=snr_berjalan(sesi.t, sesi.rgb, self.s.fs_seragam),
                 )
                 self.p.terbit(
                     topics.TOPIC_SIGNAL_QUALITY, sq.to_json(), topics.QOS_SIGNAL_QUALITY
@@ -382,7 +398,7 @@ def jalankan(args) -> dict:
         lay = LayananInferensi(p, prediksi, s, simulasi=True)
         sumber, kamera, pelacak = SumberWajahSimulasi(), None, None
     else:
-        from layanan.gestur import KameraOpenCV, urai_kamera
+        from layanan.gestur import FOURCC_WAJAH, KameraOpenCV, urai_kamera
         from scripts.validasi.waktu_landmark import Jalur, Pelacak
 
         if not (args.stgcn_onnx and args.dlib_model and args.yunet_model):
@@ -390,7 +406,10 @@ def jalankan(args) -> dict:
                 "Mode nyata butuh --stgcn-onnx, --dlib-model, dan --yunet-model."
             )
         lay = LayananInferensi(p, prediktor_onnx(args.stgcn_onnx), s)
-        kamera = KameraOpenCV(urai_kamera(args.kamera), 640, 480, 30)
+        kamera = KameraOpenCV(urai_kamera(args.kamera), 640, 480, 30,
+                              fourcc=FOURCC_WAJAH, wajib_fourcc=True)
+        if kamera.format_nyata:
+            log(NAMA, f"format kamera wajah {kamera.format_nyata}")
         jalur = Jalur(args.dlib_model, args.yunet_model)
         from layanan.dokumentasi import Pratinjau, diizinkan
 

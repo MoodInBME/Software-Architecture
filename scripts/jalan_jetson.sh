@@ -8,6 +8,7 @@
 # Variabel yang bisa diubah (nilai bawaan di bawah):
 #   MOODIN_KAMERA_WAJAH   webcam:0   C920 (cek indeks dengan: v4l2-ctl --list-devices)
 #   MOODIN_GESTUR_KAMERA  csi:0      IMX219-120
+#   MOODIN_GESTUR_AREA    ~/moodin_data/area_gestur.json   ROI hasil --kalibrasi-area (bila ada)
 #   MOODIN_STGCN_ONNX, MOODIN_DLIB_MODEL, MOODIN_YUNET_MODEL   jalur model di ~/models
 #   TOMORROW_API_KEY, MOODIN_LOKASI   cuaca nyata bila kunci ada, selain itu simulasi
 #   GOOGLE_APPLICATION_CREDENTIALS    suara Google bila berkas ada, selain itu simulasi
@@ -37,6 +38,7 @@ export MOODIN_STGCN_ONNX=${MOODIN_STGCN_ONNX:-$M/stgcn_fp32.onnx}
 export MOODIN_DLIB_MODEL=${MOODIN_DLIB_MODEL:-$M/shape_predictor_68_face_landmarks.dat}
 export MOODIN_YUNET_MODEL=${MOODIN_YUNET_MODEL:-$M/face_detection_yunet_2026may.onnx}
 export MOODIN_GESTUR_KAMERA=${MOODIN_GESTUR_KAMERA:-csi:0}
+export MOODIN_GESTUR_AREA=${MOODIN_GESTUR_AREA:-$HOME/moodin_data/area_gestur.json}
 KAMERA_WAJAH=${MOODIN_KAMERA_WAJAH:-webcam:0}
 APP=${MOODIN_APP:-$HOME/MoodIn/Interface-App/build/linux/arm64/release/bundle/moodin_cermin}
 

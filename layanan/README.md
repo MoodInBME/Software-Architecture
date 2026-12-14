@@ -1,6 +1,6 @@
 # `layanan/` — proses pendukung antarmuka cermin
 
-Status: **usulan** (ADR-17 di MoodIn-master berstatus Diusulkan). Peta proses dan topik ada di ADR-17 dan kontrak IPC 2.1.0.
+Status: **usulan** (ADR-17 di MoodIn-master berstatus Diusulkan). Peta proses dan topik ada di ADR-17 dan kontrak IPC 2.2.0.
 
 | Proses | Modul | Menerbitkan | Mendengarkan | Mode |
 | --- | --- | --- | --- | --- |
@@ -20,6 +20,8 @@ Semua proses juga menerbitkan status `online` dan LWT `offline` di `moodin/prese
 - **Cuaca.** Mode `otomatis` memilih `tomorrow` bila kunci ada, selain itu `simulasi`. Saat mulai, pesan retained lama dihapus (payload kosong, retain), dan cache dari sumber lain diabaikan. Penyebab lencana global "Data simulasi" di Jetson 7 Des: pesan cuaca simulasi yang di-retain broker tetap terkirim setelah layanan pindah mode. Interface-App juga tidak lagi memakai cuaca untuk lencana global.
 - **Suara.** Dialog dua arah: sapaan saat UI mengirim `wake`, pemberitahuan saat `start_session`, dan hasil inferensi dibacakan (hasil simulasi disebut simulasi, gerbang mutu gagal meminta ulang). Matikan dengan `--tanpa-dialog`.
 - **Gestur.** `MOODIN_GESTUR_KAMERA` mengganti bawaan `sim` tanpa mengubah kode.
+- **Kamera** (sesi 20): kamera wajah di layanan inferensi dibuka YUYV 640x480 30 FPS lewat V4L2; bila driver memberi format lain, layanan berhenti dengan pesan format yang dipakai. Kamera gestur `webcam:N` memakai format bawaan driver kecuali `--fourcc` diisi; `csi:N` lewat GStreamer.
+- **Area aktif gestur** (sesi 20): `--area x0,x1,y0,y1` atau berkas JSON `--berkas-area` (bawaan `MOODIN_GESTUR_AREA`). `--kalibrasi-area 15` merekam posisi tangan 15 detik dan menulis ROI ke berkas itu; yang ditulis hanya angka batas.
 - **Mode dokumentasi** (`layanan/dokumentasi.py`, adendum ADR-14): `--mode-dokumentasi` di gestur dan inferensi, hanya menyala bila `MOODIN_MODE_DOKUMENTASI=1` juga diisi. Pratinjau dengan 68 landmark wajah atau 21 titik tangan untuk tangkapan layar peneliti sendiri. Tidak ada frame yang disimpan; tes memeriksa tidak ada `imwrite`, `VideoWriter`, atau penyimpanan lain di modul kamera.
 - **Inferensi.** Fase ukur 120 detik. Landmark diletakkan pada grid 30 Hz dari timestamp, window dengan frame gagal lebih dari 10 persen dibuang, celah diisi seperti data training (`fill_missing`). Detektor YuNet 2026may lewat ONNX Runtime (`data/preprocessing/yunet_ort.py`).
 

@@ -1,6 +1,6 @@
 """Lapisan komunikasi antar-proses MoodIn (MQTT/IPC).
 
-Sesuai MoodIn-master/docs/ipc-contract.md versi 2.1.0.
+Sesuai MoodIn-master/docs/ipc-contract.md versi 2.2.0.
 """
 
 from . import topics

@@ -9,6 +9,11 @@ Tahap per frame (kamera C920 lewat V4L2, atau frame sintetis dengan ``--sumber s
   * ``chrom``     CHROM pada rerata RGB pipi 10 detik terakhir, tiap 30 frame;
   * ``total``     waktu satu iterasi frame, termasuk tahap berkala yang jatuh di frame itu.
 
+Dengan ``--stgcn-engine`` / ``--stcrppg-engine`` model dijalankan dari engine TensorRT batch 1
+(``layanan._trt``) di satu thread pekerja terpisah dari loop kamera; tugas yang datang saat
+pekerja masih sibuk dilewati dan dihitung. Cap waktu tiap frame dicatat; jendela ST-GCN diambil
+dari lintasan landmark yang disamakan ke 30 Hz (3 detik terakhir), jendela berisi celah dilewati.
+
 Penyedia ONNX Runtime dipilih otomatis (TensorRT, CUDA, lalu CPU) dan dicatat. Bila tersedia,
 ``tegrastats --interval 1000`` dijalankan paralel: RAM, suhu maksimum, dan daya VDD_IN.
 Tidak ada frame yang disimpan; keluaran hanya JSON ringkasan.
@@ -25,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import queue
 import platform
 import re
 import shutil
@@ -164,10 +170,13 @@ def main():
     ap.add_argument("--detik", type=float, default=300.0)
     ap.add_argument("--sumber", choices=("kamera", "sintetis"), default="kamera")
     ap.add_argument("--kamera", default="/dev/video0")
+    ap.add_argument("--fourcc", default="YUYV", help="format C920 (bawaan YUYV, sama dengan layanan inferensi)")
     ap.add_argument("--dlib-model")
     ap.add_argument("--yunet-model")
     ap.add_argument("--stgcn-onnx")
     ap.add_argument("--stcrppg-onnx")
+    ap.add_argument("--stgcn-engine", help="engine TensorRT batch 1; menggantikan --stgcn-onnx")
+    ap.add_argument("--stcrppg-engine", help="engine TensorRT batch 1; menggantikan --stcrppg-onnx")
     ap.add_argument("--tiap", type=int, default=10)
     ap.add_argument("--geser", type=int, default=15)
     ap.add_argument("--geser-rppg", type=int, default=64)
@@ -176,7 +185,8 @@ def main():
 
     import cv2
 
-    from data.preprocessing.affect_windows import normalize_landmarks_seq
+    from data.preprocessing.affect_windows import fill_missing, normalize_landmarks_seq
+    from layanan.inferensi import SetelanInferensi, ke_grid
     from data.preprocessing.chrom import chrom
     from data.preprocessing.roi68 import rerata_rgb_roi68
     from scripts.validasi._umum import pastikan_di_luar_repo
@@ -196,12 +206,48 @@ def main():
             lambda fr, k: sw.ukur("landmark", jalur.bentuk, fr[1], k),
             args.tiap,
         )
-    s_stgcn, prov_stgcn = sesi_onnx(args.stgcn_onnx)
-    s_rppg, prov_rppg = sesi_onnx(args.stcrppg_onnx)
+    def jalankan_model(engine, onnx_path):
+        """(fungsi x -> y, label penyedia) atau (None, None)."""
+        if engine:
+            from layanan._trt import MesinTrt
+
+            m = MesinTrt(engine)
+            return m, [f"TensorRT engine {Path(engine).name}"]
+        s, prov = sesi_onnx(onnx_path)
+        return (None, None) if s is None else ((lambda x: s.run(None, {"masukan": x})[0]), prov)
+
+    f_stgcn, prov_stgcn = jalankan_model(args.stgcn_engine, args.stgcn_onnx)
+    f_rppg, prov_rppg = jalankan_model(args.stcrppg_engine, args.stcrppg_onnx)
+    pakai_pekerja = bool(args.stgcn_engine or args.stcrppg_engine)
+    tugas: queue.Queue = queue.Queue(maxsize=2)
+    n_tugas_lewat = {"stgcn": 0, "stcrppg": 0}
+
+    def pekerja():
+        while True:
+            item = tugas.get()
+            if item is None:
+                return
+            tahap, f, buat_x = item
+            x = buat_x()
+            sw.ukur(tahap, f, x)
+
+    def kirim(tahap, f, buat_x):
+        if not pakai_pekerja:
+            sw.ukur(tahap, f, buat_x())
+            return
+        try:
+            tugas.put_nowait((tahap, f, buat_x))
+        except queue.Full:
+            n_tugas_lewat[tahap] += 1
+
+    th_pekerja = threading.Thread(target=pekerja, name="pekerja-model", daemon=True)
+    if pakai_pekerja:
+        th_pekerja.start()
     cap = None
     if args.sumber == "kamera":
         cap = cv2.VideoCapture(args.kamera, cv2.CAP_V4L2)
-        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+        # Format sama dengan layanan inferensi (YUYV, ISU-180); bench sebelum 14 Des memakai MJPG.
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*args.fourcc))
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
         cap.set(cv2.CAP_PROP_FPS, 30)
@@ -211,7 +257,10 @@ def main():
     from layanan.inferensi import SumberWajahSimulasi
 
     sim = SumberWajahSimulasi() if args.sumber == "sintetis" else None
-    lm_buf, rgb_buf, klip = deque(maxlen=90), deque(maxlen=300), deque(maxlen=128)
+    # (cap waktu, landmark atau NaN) 4 detik terakhir: cukup untuk 90 sampel grid 30 Hz.
+    lm_buf, rgb_buf, klip = deque(), deque(maxlen=300), deque(maxlen=128)
+    t_frame: list[float] = []
+    n_jendela_celah = n_jendela_pakai = 0
     teg = Tegrastats()
     mulai, n, n_wajah, n_lewat = time.monotonic(), 0, 0, 0
     try:
@@ -223,6 +272,8 @@ def main():
                     continue
             else:
                 bgr = rng.integers(0, 255, (480, 640, 3), dtype=np.uint8)
+            t_kini = time.monotonic()
+            t_frame.append(t_kini)
             rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
             if jalur is not None:
                 lm = pelacak.langkah((bgr, rgb))[0]
@@ -232,30 +283,45 @@ def main():
             wajah = potong_wajah(rgb, lm) if lm is not None else None
             if wajah is None:
                 n_lewat += 1  # frame tanpa wajah atau kotak di luar frame: dilewati, tidak diisi
+                lm_buf.append((t_kini, np.full((68, 2), np.nan, np.float32)))
             else:
                 n_wajah += 1
-                lm_buf.append(lm.astype(np.float32))
+                lm_buf.append((t_kini, lm.astype(np.float32)))
                 rgb_buf.append(rerata_rgb_roi68(bgr, lm))
                 wajah = cv2.resize(wajah, (128, 128))
                 klip.append(wajah.transpose(2, 0, 1).astype(np.float32) / 255.0)
+            while lm_buf and t_kini - lm_buf[0][0] > 4.0:
+                lm_buf.popleft()
             n += 1
-            if s_stgcn is not None and len(lm_buf) == 90 and n % args.geser == 0:
-                x = (
-                    normalize_landmarks_seq(np.stack(lm_buf))
-                    .transpose(2, 0, 1)[None]
-                    .astype(np.float32)
+            if f_stgcn is not None and n % args.geser == 0 and t_kini - lm_buf[0][0] >= 3.0:
+                # Aturan layanan inferensi: grid 30 Hz dari cap waktu, buang bila gagal > 10 persen.
+                seq = ke_grid(
+                    np.array([a for a, _ in lm_buf]),
+                    normalize_landmarks_seq(np.stack([b for _, b in lm_buf])),
+                    30.0,
+                )[-90:]
+                gagal = float(np.isnan(seq).any(axis=(1, 2)).mean()) if len(seq) else 1.0
+                if len(seq) == 90 and gagal <= SetelanInferensi.maks_gagal:
+                    x = fill_missing(seq)[0].transpose(2, 0, 1)[None].astype(np.float32)
+                    n_jendela_pakai += 1
+                    kirim("stgcn", f_stgcn, lambda x=x: x)
+                else:
+                    n_jendela_celah += 1
+            if f_rppg is not None and len(klip) == 128 and n % args.geser_rppg == 0:
+                k = list(klip)
+                kirim(
+                    "stcrppg",
+                    f_rppg,
+                    lambda k=k: np.stack(k, axis=1)[None].astype(np.float32),  # (1, 3, 128, 128, 128)
                 )
-                sw.ukur("stgcn", s_stgcn.run, None, {"masukan": x})
-            if s_rppg is not None and len(klip) == 128 and n % args.geser_rppg == 0:
-                x = np.stack(klip, axis=1)[None].astype(
-                    np.float32
-                )  # (1, 3, 128, 128, 128)
-                sw.ukur("stcrppg", s_rppg.run, None, {"masukan": x})
             if len(rgb_buf) == 300 and n % 30 == 0:
                 sw.ukur("chrom", chrom, np.stack(rgb_buf), 30.0)
             del bgr, rgb
             sw.ms["total"].append(1000 * (time.perf_counter() - t0))
     finally:
+        if pakai_pekerja:
+            tugas.put(None)
+            th_pekerja.join(timeout=30)
         daya = teg.henti()
         if cap is not None:
             cap.release()
@@ -266,9 +332,22 @@ def main():
         if Path("/etc/nv_tegra_release").exists()
         else None,
         "sumber": args.sumber,
+        "fourcc_diminta": args.fourcc if args.sumber == "kamera" else None,
         "durasi_s": round(durasi, 1),
         "frame": n,
         "fps": round(n / durasi, 2) if durasi else 0.0,
+        "fps_nyata_cap_waktu": round((len(t_frame) - 1) / (t_frame[-1] - t_frame[0]), 2)
+        if len(t_frame) > 1
+        else 0.0,
+        "interval_frame_ms": ringkas_ms(list(1000 * np.diff(t_frame))),
+        "thread_pekerja_model": pakai_pekerja,
+        "tugas_model_dilewati_pekerja_sibuk": n_tugas_lewat if pakai_pekerja else None,
+        "jendela_stgcn_dilewati_celah": n_jendela_celah,
+        "jendela_stgcn_dipakai": n_jendela_pakai,
+        "proporsi_jendela_dipakai": round(n_jendela_pakai / (n_jendela_pakai + n_jendela_celah), 3)
+        if n_jendela_pakai + n_jendela_celah
+        else 0.0,
+        "aturan_jendela": "grid 30 Hz (ke_grid), buang bila frame gagal > 10 persen, isi fill_missing",
         "proporsi_wajah": round(n_wajah / n, 3) if n else 0.0,
         "persen_frame_berwajah": round(100 * n_wajah / n, 1) if n else 0.0,
         "frame_dilewati_tanpa_wajah": n_lewat,

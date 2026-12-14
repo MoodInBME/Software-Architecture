@@ -16,9 +16,16 @@ lingkungan ``MOODIN_GESTUR_KAMERA``. Jetson memberi ``csi:0`` (IMX219-120) lewat
 menampilkan pratinjau dengan 21 titik tangan untuk tangkapan layar peneliti; frame tetap tidak
 disimpan (``layanan/dokumentasi.py``, adendum ADR-14).
 
+Area aktif (ROI) kamera dipetakan ke seluruh layar. ROI dibaca dari ``--area x0,x1,y0,y1``,
+atau dari berkas JSON ``--berkas-area`` (bawaan: variabel lingkungan ``MOODIN_GESTUR_AREA``).
+Kalibrasi: ``--kalibrasi-area 15`` merekam posisi pangkal telunjuk selama 15 detik saat
+pengguna menggerakkan tangan ke empat sudut jangkauan nyamannya, lalu menulis ROI ke
+``--berkas-area``. Yang ditulis hanya empat angka batas; frame tidak disimpan.
+
     python -m layanan.gestur --kamera sim --tanpa-broker --detik 8
     python -m layanan.gestur --kamera webcam:0
     python3 -m layanan.gestur --kamera csi:0 --lebar 1280 --tinggi 720
+    python3 -m layanan.gestur --kamera csi:0 --kalibrasi-area 15 --berkas-area ~/moodin_data/area_gestur.json
 """
 
 from __future__ import annotations
@@ -33,11 +40,20 @@ import numpy as np
 from communication import topics
 from communication.contracts import UiCommand
 from interaction import tangan_sintetis as ts
-from interaction.gesture_state import MesinGestur, PenomorPeristiwa, SetelanGestur
+from interaction.gesture_features import posisi_kursor
+from interaction.gesture_state import (
+    MesinGestur,
+    PenomorPeristiwa,
+    SetelanGestur,
+    kalibrasi_area,
+    muat_area,
+    simpan_area,
+)
 from layanan._umum import Penerbit, buat_penerbit, log, tambah_argumen_broker
 
 NAMA = "moodin-sw-gestur"
 ENV_KAMERA = "MOODIN_GESTUR_KAMERA"
+ENV_AREA = "MOODIN_GESTUR_AREA"
 PERINTAH_FASE_UKUR = {"start_session", "show_capture"}
 
 
@@ -78,21 +94,52 @@ def urai_kamera(teks: str) -> SpesKamera:
     return SpesKamera(jenis, int(nomor))
 
 
+# Kamera wajah (layanan inferensi): C920 dibuka tanpa kompresi. MJPG menambah artefak blok
+# 8x8 dan kuantisasi warna yang ikut masuk ke rerata RGB pipi, sehingga sinyal pulsa rPPG
+# tercemar. YUYV 640x480 30 FPS tersedia di C920 (cek: v4l2-ctl -d /dev/videoN --list-formats-ext).
+FOURCC_WAJAH = "YUYV"
+
+
+def fourcc_teks(nilai: float) -> str:
+    """Kode CAP_PROP_FOURCC OpenCV (float) -> empat huruf, mis. 1448695129.0 -> 'YUYV'."""
+    n = int(nilai)
+    return "".join(chr((n >> (8 * i)) & 0xFF) for i in range(4))
+
+
 class KameraOpenCV:
-    """Sumber frame BGR. Satu frame dipegang sekaligus; tidak ada yang ditulis ke disk."""
+    """Sumber frame BGR. Satu frame dipegang sekaligus; tidak ada yang ditulis ke disk.
 
-    def __init__(self, spes: SpesKamera, lebar: int, tinggi: int, fps: int):
-        import cv2
+    ``fourcc`` (mis. "YUYV" atau "MJPG") hanya berlaku untuk ``webcam:N``. Di Linux kamera
+    dibuka lewat V4L2 dan format yang benar-benar dipakai driver dibaca kembali
+    (``self.format_nyata``). Bila ``wajib_fourcc`` dan driver memakai format lain, kamera
+    ditutup dan layanan berhenti dengan pesan jelas, karena V4L2 diam-diam jatuh ke format
+    lain bila permintaan tidak didukung. Di Windows backend bawaan tidak bisa diverifikasi,
+    sehingga format hanya diminta.
+    """
 
+    def __init__(self, spes: SpesKamera, lebar: int, tinggi: int, fps: int,
+                 fourcc: str | None = None, wajib_fourcc: bool = False, cv2_mod=None,
+                 platform: str | None = None):
+        import sys
+
+        if cv2_mod is None:
+            import cv2 as cv2_mod
+        cv2 = cv2_mod
         self.cv2 = cv2
+        linux = (platform or sys.platform).startswith("linux")
+        self.format_nyata: dict | None = None
         if spes.jenis == "csi":
             self.cap = cv2.VideoCapture(
                 pipa_csi(spes.indeks, lebar, tinggi, fps), cv2.CAP_GSTREAMER
             )
         else:
-            self.cap = cv2.VideoCapture(spes.indeks)
+            self.cap = (cv2.VideoCapture(spes.indeks, cv2.CAP_V4L2) if linux
+                        else cv2.VideoCapture(spes.indeks))
+            if fourcc:
+                self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*fourcc))
             self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, lebar)
             self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, tinggi)
+            self.cap.set(cv2.CAP_PROP_FPS, fps)
         if not self.cap.isOpened():
             saran = (
                 "Periksa sensor-id dan bahwa OpenCV dibangun dengan GStreamer."
@@ -102,6 +149,21 @@ class KameraOpenCV:
             raise SystemExit(
                 f"Kamera {spes.jenis}:{spes.indeks} tidak bisa dibuka. {saran}"
             )
+        if spes.jenis == "webcam":
+            self.format_nyata = {
+                "fourcc": fourcc_teks(self.cap.get(cv2.CAP_PROP_FOURCC)),
+                "lebar": int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
+                "tinggi": int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
+                "fps": round(float(self.cap.get(cv2.CAP_PROP_FPS)), 2),
+            }
+            if fourcc and wajib_fourcc and linux:
+                f = self.format_nyata
+                if f["fourcc"] != fourcc or (f["lebar"], f["tinggi"]) != (lebar, tinggi):
+                    self.cap.release()
+                    raise SystemExit(
+                        f"Kamera webcam:{spes.indeks} memakai {f['fourcc']} {f['lebar']}x{f['tinggi']}, "
+                        f"bukan {fourcc} {lebar}x{tinggi}. Cek v4l2-ctl --list-formats-ext."
+                    )
 
     def rgb(self) -> np.ndarray | None:
         ok, bgr = self.cap.read()
@@ -167,10 +229,69 @@ class LayananGestur:
         return n
 
 
+def setelan_dari_args(args) -> SetelanGestur:
+    """ROI dari --area, lalu dari --berkas-area bila berkasnya ada, selain itu bawaan."""
+    if getattr(args, "area", ""):
+        try:
+            x0, x1, y0, y1 = (float(v) for v in args.area.split(","))
+        except ValueError as e:
+            raise SystemExit(f"--area {args.area!r}: tulis x0,x1,y0,y1 dalam [0, 1] ({e})") from e
+        return SetelanGestur(area_x=(x0, x1), area_y=(y0, y1))
+    berkas = os.path.expanduser(getattr(args, "berkas_area", "") or "")
+    if berkas and os.path.exists(berkas):
+        ax, ay = muat_area(berkas)
+        log(NAMA, f"ROI gestur dari {berkas}: x {ax}, y {ay}")
+        return SetelanGestur(area_x=ax, area_y=ay)
+    return SetelanGestur()
+
+
+def kalibrasi(args) -> dict:
+    """Rekam posisi tangan ``args.kalibrasi_area`` detik, tulis ROI ke ``args.berkas_area``."""
+    from interaction.hand_tracker import PelacakTangan
+
+    spes = urai_kamera(args.kamera)
+    if spes.jenis == "sim":
+        raise SystemExit("Kalibrasi butuh kamera nyata (--kamera csi:0 atau webcam:N).")
+    berkas = os.path.expanduser(args.berkas_area or "")
+    if not berkas:
+        raise SystemExit(f"Isi --berkas-area atau {ENV_AREA} untuk menyimpan hasil kalibrasi.")
+    cermin = SetelanGestur().cermin
+    kamera = KameraOpenCV(spes, args.lebar, args.tinggi, args.fps, fourcc=args.fourcc or None)
+    pelacak = PelacakTangan()
+    titik, n_frame, mulai, detik_lalu = [], 0, time.monotonic(), -1
+    log(NAMA, f"kalibrasi {args.kalibrasi_area} detik: gerakkan telunjuk ke empat sudut jangkauan")
+    try:
+        while time.monotonic() - mulai < args.kalibrasi_area:
+            rgb = kamera.rgb()
+            if rgb is None:
+                time.sleep(0.05)
+                continue
+            lm, skor = pelacak.proses(rgb)
+            del rgb
+            n_frame += 1
+            if lm is not None and skor >= SetelanGestur().skor_min:
+                cx, cy = posisi_kursor(lm)
+                titik.append((1.0 - cx if cermin else cx, cy))
+            detik = int(time.monotonic() - mulai)
+            if detik != detik_lalu:
+                detik_lalu = detik
+                log(NAMA, f"  detik {detik}: {len(titik)} titik tangan")
+    finally:
+        kamera.tutup()
+        pelacak.tutup()
+    ax, ay = kalibrasi_area(titik)
+    info = {"n_titik": len(titik), "n_frame": n_frame, "detik": args.kalibrasi_area,
+            "kamera": args.kamera, "dibuat": time.strftime("%Y-%m-%dT%H.%M.%S")}
+    simpan_area(berkas, ax, ay, info)
+    hasil = {"area_x": ax, "area_y": ay, **info, "berkas": berkas}
+    log(NAMA, f"ROI tersimpan: {hasil}")
+    return hasil
+
+
 def jalankan(args) -> dict:
     spes = urai_kamera(args.kamera)
     p = buat_penerbit(args, NAMA)
-    lay = LayananGestur(p)
+    lay = LayananGestur(p, setelan_dari_args(args))
     kamera = pelacak = sim = pratinjau = None
     if spes.jenis == "sim":
         sim = TanganSimulasi()
@@ -178,7 +299,9 @@ def jalankan(args) -> dict:
         from interaction.hand_tracker import PelacakTangan
         from layanan.dokumentasi import Pratinjau, diizinkan
 
-        kamera = KameraOpenCV(spes, args.lebar, args.tinggi, args.fps)
+        kamera = KameraOpenCV(spes, args.lebar, args.tinggi, args.fps, fourcc=args.fourcc or None)
+        if kamera.format_nyata:
+            log(NAMA, f"format kamera {kamera.format_nyata}")
         pelacak = PelacakTangan()
         if diizinkan(getattr(args, "mode_dokumentasi", False)):
             pratinjau = Pratinjau(NAMA)
@@ -245,10 +368,32 @@ def main():
     ap.add_argument("--tinggi", type=int, default=480)
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument(
+        "--fourcc",
+        default="",
+        help="format webcam gestur, mis. MJPG (bawaan: format bawaan driver; tidak untuk csi)",
+    )
+    ap.add_argument(
         "--detik", type=float, default=0.0, help="berhenti setelah N detik (0 = terus)"
     )
+    ap.add_argument("--area", default="", help="ROI kamera x0,x1,y0,y1 dalam [0, 1]")
+    ap.add_argument(
+        "--berkas-area",
+        default=os.environ.get(ENV_AREA, ""),
+        help=f"JSON ROI hasil kalibrasi (bawaan {ENV_AREA})",
+    )
+    ap.add_argument(
+        "--kalibrasi-area",
+        type=float,
+        default=0.0,
+        metavar="DETIK",
+        help="mode kalibrasi ROI: rekam posisi tangan N detik, tulis ke --berkas-area, lalu keluar",
+    )
     tambah_argumen_broker(ap)
-    jalankan(ap.parse_args())
+    args = ap.parse_args()
+    if args.kalibrasi_area > 0:
+        kalibrasi(args)
+    else:
+        jalankan(args)
 
 
 if __name__ == "__main__":

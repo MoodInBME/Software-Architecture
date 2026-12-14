@@ -1,4 +1,4 @@
-"""Skema payload MQTT MoodIn (kontrak IPC 2.1.0) + validasi.
+"""Skema payload MQTT MoodIn (kontrak IPC 2.2.0) + validasi.
 
 Memakai dataclass murni (tanpa dependensi eksternal). Setiap payload memuat field
 wajib kontrak: ``schema_version``, ``session_id``, dan ``ts`` (epoch milidetik UTC,
@@ -43,9 +43,16 @@ def _check_common(obj) -> None:
         raise ValueError(f"ts harus integer epoch milidetik, dapat {obj.ts!r}")
 
 
-# Field usulan 2.2.0 (ADR-18) di inference/result; pesan 2.1.0 tidak memuatnya.
-VERSI_USULAN = "2.2.0"
-USULAN_2_2_0 = ("quality_passed", "face_tracked_ratio", "pulse_snr_db")
+# Field opsional 2.2.0 (ADR-18) di inference/result: tidak ditulis bila None. Sejak 14 Des 2026
+# semua topik memakai satu versi (topics.CONTRACT_VERSION); VERSI_USULAN dipertahankan sebagai
+# nama lama untuk skrip yang masih merujuknya.
+VERSI_USULAN = topics.CONTRACT_VERSION
+OPSIONAL_2_2_0 = (
+    "quality_passed", "face_tracked_ratio", "pulse_snr_db",
+    "stress_level", "stress_label", "stress_probability",
+)
+USULAN_2_2_0 = OPSIONAL_2_2_0
+STRESS_LEVELS = (0, 1, 2)  # 0 Normal, 1 Stres Ringan, 2 Stres Akut (nama kelas menunggu KK-KELAS)
 
 
 def _from_json(cls, payload):
@@ -68,11 +75,13 @@ class InferenceResult:
     hrv_ms: Optional[float] = None
     physio_used: bool = False
     simulated: bool = False
-    # Usulan kontrak 2.2.0 (ADR-18, Diusulkan): gerbang mutu sesi. Hanya ditulis bila diisi,
-    # dan pesan yang memuatnya bertanda schema_version 2.2.0.
+    # Kontrak 2.2.0 (ADR-18): gerbang mutu sesi dan tingkat stres. Opsional, hanya ditulis bila diisi.
     quality_passed: Optional[bool] = None
     face_tracked_ratio: Optional[float] = None
     pulse_snr_db: Optional[float] = None
+    stress_level: Optional[int] = None
+    stress_label: Optional[str] = None
+    stress_probability: Optional[float] = None
     schema_version: str = topics.CONTRACT_VERSION
     ts: int = field(default_factory=now_ms)
 
@@ -83,6 +92,10 @@ class InferenceResult:
         if self.quality_passed is False and (self.physio_used or self.heart_rate_bpm is not None):
             # Sesi yang gagal gerbang mutu tidak boleh membawa angka yang bisa terbaca sebagai hasil.
             raise ValueError("quality_passed false tidak boleh disertai HR atau physio_used")
+        if self.stress_level is not None and int(self.stress_level) not in STRESS_LEVELS:
+            raise ValueError(f"stress_level harus salah satu dari {STRESS_LEVELS}, dapat {self.stress_level}")
+        if self.stress_probability is not None and not 0.0 <= float(self.stress_probability) <= 1.0:
+            raise ValueError(f"stress_probability harus di [0, 1], dapat {self.stress_probability}")
         if not (0 <= int(self.mood_id) <= 4):
             raise ValueError(f"mood_id di luar 0..4: {self.mood_id}")
         m = float(self.decision_margin)
@@ -98,12 +111,9 @@ class InferenceResult:
 
     def to_json(self):
         d = asdict(self.validate())
-        usulan = [k for k in USULAN_2_2_0 if d[k] is not None]
-        for k in USULAN_2_2_0:
+        for k in OPSIONAL_2_2_0:
             if d[k] is None:
                 del d[k]
-        if usulan:
-            d["schema_version"] = VERSI_USULAN
         return json.dumps(d, ensure_ascii=False)
 
     @classmethod

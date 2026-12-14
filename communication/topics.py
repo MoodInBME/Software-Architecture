@@ -1,4 +1,4 @@
-"""Topik & QoS MQTT MoodIn (kontrak IPC 2.1.0, MoodIn-master/docs/ipc-contract.md).
+"""Topik & QoS MQTT MoodIn (kontrak IPC 2.2.0, MoodIn-master/docs/ipc-contract.md).
 
 Semua proses (inference, UI, sensor) HARUS memakai konstanta ini agar konsisten.
 Transport mengikuti ADR-10: broker lokal port 1883, tanpa TLS.
@@ -6,7 +6,8 @@ Transport mengikuti ADR-10: broker lokal port 1883, tanpa TLS.
 
 from __future__ import annotations
 
-CONTRACT_VERSION = "2.1.0"
+# 2.2.0 (14 Des 2026): satu versi untuk semua topik; field ADR-18 opsional di inference/result.
+CONTRACT_VERSION = "2.2.0"
 BASE = "moodin"
 
 # Topik

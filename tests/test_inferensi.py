@@ -128,7 +128,7 @@ def test_kontrak_2_1_0_tanpa_field_usulan_dan_aturan_gerbang():
         arousal=-0.3,
     )
     d = json.loads(r.to_json())
-    assert d["schema_version"] == "2.1.0" and "quality_passed" not in d
+    assert d["schema_version"] == "2.2.0" and "quality_passed" not in d
     with pytest.raises(ValueError, match="quality_passed"):
         InferenceResult(
             session_id="s",

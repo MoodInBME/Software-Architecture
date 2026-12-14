@@ -22,7 +22,7 @@ from layanan._umum import PenerbitMemori, mode_dari_env
 SID = "2026-12-01T10-00-00_abcd"
 
 
-# ---------------------------------------------------------------- kontrak 2.1.0
+# ---------------------------------------------------------------- kontrak 2.x
 def test_kontrak_suara_dan_cuaca_menolak_isian_salah():
     with pytest.raises(ValueError, match="action"):
         VoiceRequest(session_id=SID, action="rekam").validate()
@@ -43,7 +43,7 @@ def test_kontrak_suara_dan_cuaca_menolak_isian_salah():
             source="simulasi",
         ).validate()
     d = json.loads(VoiceRequest(session_id=SID, action="listen").to_json())
-    assert d["schema_version"] == "2.1.0" and d["listen_s"] == 4.0
+    assert d["schema_version"] == "2.2.0" and d["listen_s"] == 4.0
 
 
 # ---------------------------------------------------------------- gestur

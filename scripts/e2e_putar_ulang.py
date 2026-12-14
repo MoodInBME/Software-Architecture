@@ -6,7 +6,7 @@ Langkah:
   3. putar ulang ``tests/data/urutan_uji_pendahuluan.jsonl`` (cuaca retained, gestur, suara,
      ``start_session``) dengan jeda rekaman;
   4. pelanggan "UI tiruan" mencatat semua pesan ``moodin/#`` dan memeriksa:
-     setiap payload lolos kontrak (2.1.0 atau usulan 2.2.0), cuaca retained diterima pelanggan
+     setiap payload lolos kontrak (2.2.0, atau 2.1.0 dari rekaman lama), cuaca retained diterima pelanggan
      yang tersambung belakangan, ``signal/quality`` muncul selama fase ukur, dan tepat satu
      ``inference/result`` bertanda ``simulated: true`` datang sesudah ``start_session``.
 
@@ -97,7 +97,7 @@ def periksa(pesan: list, t_mulai: float) -> list[str]:
             kelas.from_json(json.dumps(isi))
         except (ValueError, TypeError, KeyError) as e:
             gagal.append(f"{topik} tidak lolos kontrak: {e}")
-        if isi.get("schema_version") not in ("2.1.0", contracts.VERSI_USULAN):
+        if isi.get("schema_version") not in ("2.1.0", topics.CONTRACT_VERSION):
             gagal.append(f"{topik} schema_version {isi.get('schema_version')}")
     hasil = [p for p in pesan if p[1] == topics.TOPIC_INFERENCE_RESULT]
     if len(hasil) != 1:

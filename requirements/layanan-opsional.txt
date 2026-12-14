@@ -1,6 +1,12 @@
 # Paket untuk layanan suara mode google (layanan/suara.py). Tidak dibutuhkan untuk mode simulasi.
-# Versi belum diuji di Jetson; kunci setelah uji M3.
 #   python -m pip install -r requirements/layanan-opsional.txt -c requirements/constraints.txt
-google-cloud-speech>=2.26,<3
-google-cloud-texttospeech>=2.16,<3
-sounddevice>=0.4.6,<1
+# Constraints WAJIB ikut: tanpa itu pip bisa menaikkan protobuf ke 5.x/6.x dan mediapipe 0.10.18
+# (butuh protobuf <5) rusak. Uji sesi 20 (14 Des 2026, venv Linux x86_64 Python 3.12, terpisah):
+# dengan protobuf 4.25.8 resolver memilih versi di bawah, grpcio-status 1.62.3, dan
+# mediapipe 0.10.18 Hands + FaceMesh tetap jalan (0 tangan/wajah pada gambar hitam) di proses
+# yang sama dengan google.cloud.speech dan texttospeech. Wheel aarch64 cp312 tersedia untuk
+# grpcio 1.86.0, protobuf 4.25.8, dan cffi 2.1.1 (ISU-185). Di Jetson, sounddevice butuh
+# pustaka sistem PortAudio: sudo apt install libportaudio2 (log K5 13 Des).
+google-cloud-speech==2.40.0
+google-cloud-texttospeech==2.37.0
+sounddevice==0.5.6

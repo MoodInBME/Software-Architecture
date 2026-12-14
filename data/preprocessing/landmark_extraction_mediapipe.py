@@ -27,19 +27,20 @@ def mediapipe_to_ibug68(landmarks_468):
     return arr[MEDIAPIPE_TO_IBUG68]
 
 
-def normalize_landmarks(pts68, eps=1e-6):
-    """Normalisasi invarian translasi + skala.
+def normalize_landmarks(pts68, eps=1e-6, rotasi=None):
+    """Normalisasi invarian translasi + skala (+ rotasi bila ROTASI_LANDMARK).
 
     - Translasi: pusatkan ke centroid seluruh titik.
+    - Rotasi (bawaan mengikuti affect_windows.ROTASI_LANDMARK): garis sudut mata luar horizontal.
     - Skala: bagi dengan jarak antar sudut mata luar (inter-ocular) agar
       invarian terhadap ukuran/jarak wajah ke kamera.
+    Satu implementasi: memanggil affect_windows.normalize_landmarks_seq untuk satu frame.
     pts68: (68, >=2) -> return (68, 2) float32.
     """
-    pts = np.asarray(pts68, dtype=np.float32)[:, :2].copy()
-    pts -= pts.mean(axis=0, keepdims=True)
-    inter_ocular = np.linalg.norm(pts[36] - pts[45]) + eps  # 36 & 45 = sudut mata luar
-    pts /= inter_ocular
-    return pts.astype(np.float32)
+    from data.preprocessing.affect_windows import normalize_landmarks_seq
+
+    pts = np.asarray(pts68, dtype=np.float32)[:, :2]
+    return normalize_landmarks_seq(pts[None], eps=eps, rotasi=rotasi)[0]
 
 
 class MediaPipeLandmarkExtractor:

@@ -6,8 +6,13 @@ daftar peristiwa dengan jenis sesuai kontrak IPC 2.x (``pointer``, ``select``,
 ``back``, ``hand_lost``). Peristiwa diubah menjadi ``GestureEvent`` oleh pemanggil.
 
 Aturan:
-  * Kursor dari pangkal telunjuk (titik 5), dipetakan dari area aktif kamera ke
-    [0, 1], dicerminkan bila ``cermin``, lalu diredam filter One Euro.
+  * Kursor dari pangkal telunjuk (titik 5), dicerminkan bila ``cermin``, dipetakan dari
+    area aktif kamera (ROI ``area_x`` x ``area_y``) ke [0, 1] dengan clamp, lalu diredam
+    filter One Euro. Tangan yang berada di luar ROI lebih dari ``tepi_abai`` (satuan frame)
+    dianggap tidak ada: tidak ada ``pointer`` yang menempel di tepi layar (Jetson 13 Des:
+    44 dari 62 pointer di x = 1,0 karena tangan hanya masuk di tepi frame).
+  * ROI dapat diatur dari berkas JSON hasil ``kalibrasi_area`` (``layanan.gestur
+    --kalibrasi-area``); berkas hanya berisi angka batas, tanpa citra.
   * Cubit memakai histeresis dua ambang: menutup bila rasio < ``ambang_tutup``,
     membuka bila rasio > ``ambang_buka``. ``select`` dikirim sekali saat menutup.
   * Telapak terbuka yang ditahan ``tahan_kembali_s`` mengirim ``back`` sekali; telapak
@@ -63,6 +68,7 @@ class SetelanGestur:
     cermin: bool = True
     area_x: tuple[float, float] = (0.2, 0.8)
     area_y: tuple[float, float] = (0.15, 0.75)
+    tepi_abai: float = 0.1  # tangan di luar ROI lebih dari ini (satuan frame) diabaikan
     min_cutoff: float = 1.0
     beta: float = 0.007
     zoom_aktif: bool = False  # rancangan, menunggu keputusan bimbingan
@@ -75,12 +81,69 @@ class SetelanGestur:
         for lo, hi in (self.area_x, self.area_y):
             if not 0 <= lo < hi <= 1:
                 raise ValueError("Area aktif harus di dalam [0, 1] dengan lo < hi")
+        if self.tepi_abai < 0:
+            raise ValueError("tepi_abai harus >= 0")
         if self.maks_hz <= 0 or self.tahan_kembali_s <= 0:
             raise ValueError("maks_hz dan tahan_kembali_s harus > 0")
 
 
 def _peta(v: float, lo: float, hi: float) -> float:
     return min(1.0, max(0.0, (v - lo) / (hi - lo)))
+
+
+def _di_dalam(v: float, lo: float, hi: float, tepi: float) -> bool:
+    return lo - tepi <= v <= hi + tepi
+
+
+def kalibrasi_area(
+    titik, persen: tuple[float, float] = (5.0, 95.0), pad: float = 0.03,
+    min_lebar: float = 0.2, min_titik: int = 30,
+) -> tuple[tuple[float, float], tuple[float, float]]:
+    """ROI (area_x, area_y) dari posisi kursor mentah selama kalibrasi.
+
+    ``titik``: (N, 2) posisi pangkal telunjuk dalam koordinat frame [0, 1], sudah
+    dicerminkan seperti di ``MesinGestur``. Batas = persentil ``persen`` ditambah ``pad``,
+    lalu dilebarkan simetris sampai minimal ``min_lebar`` dan dipotong ke [0, 1].
+    """
+    import numpy as np
+
+    p = np.asarray(titik, dtype=float).reshape(-1, 2)
+    p = p[np.isfinite(p).all(axis=1)]
+    if len(p) < min_titik:
+        raise ValueError(f"Butuh minimal {min_titik} titik tangan untuk kalibrasi, dapat {len(p)}")
+    out = []
+    for k in range(2):
+        lo, hi = np.percentile(p[:, k], persen)
+        lo, hi = float(lo) - pad, float(hi) + pad
+        if hi - lo < min_lebar:
+            tengah = (lo + hi) / 2
+            lo, hi = tengah - min_lebar / 2, tengah + min_lebar / 2
+        lo, hi = max(0.0, lo), min(1.0, hi)
+        if hi - lo < min_lebar:  # menempel di tepi frame: geser ke dalam
+            lo, hi = (0.0, min_lebar) if lo <= 0.0 else (1.0 - min_lebar, 1.0)
+        out.append((round(lo, 4), round(hi, 4)))
+    return out[0], out[1]
+
+
+def simpan_area(path: str, area_x, area_y, info: dict | None = None) -> None:
+    """Tulis ROI ke JSON (hanya angka batas, tanpa citra)."""
+    import json
+    import os
+
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"area_x": list(area_x), "area_y": list(area_y), **(info or {})}, f, indent=1)
+
+
+def muat_area(path: str) -> tuple[tuple[float, float], tuple[float, float]]:
+    """Baca ROI dari JSON ``simpan_area``; divalidasi lewat SetelanGestur."""
+    import json
+
+    with open(path, encoding="utf-8") as f:
+        d = json.load(f)
+    ax, ay = tuple(float(v) for v in d["area_x"]), tuple(float(v) for v in d["area_y"])
+    SetelanGestur(area_x=ax, area_y=ay)  # galat bila batas tidak sah
+    return ax, ay
 
 
 class MesinGestur:
@@ -124,6 +187,13 @@ class MesinGestur:
             return []
         out: list[PeristiwaGestur] = []
         ada = lm is not None and skor >= self.s.skor_min
+        if ada:
+            cx, cy = posisi_kursor(lm)
+            if self.s.cermin:
+                cx = 1.0 - cx
+            ada = _di_dalam(cx, *self.s.area_x, self.s.tepi_abai) and _di_dalam(
+                cy, *self.s.area_y, self.s.tepi_abai
+            )
         if not ada:
             if (
                 self.keadaan != DIAM
@@ -135,9 +205,6 @@ class MesinGestur:
             return out
 
         self._t_terakhir_tangan = t
-        cx, cy = posisi_kursor(lm)
-        if self.s.cermin:
-            cx = 1.0 - cx
         x = _peta(cx, *self.s.area_x)
         y = _peta(cy, *self.s.area_y)
         x, y = self.filter(x, y, t)

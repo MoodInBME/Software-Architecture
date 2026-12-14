@@ -1,4 +1,4 @@
-"""Klien MQTT MoodIn (pembungkus paho-mqtt 2.x) sesuai kontrak IPC 2.1.0.
+"""Klien MQTT MoodIn (pembungkus paho-mqtt 2.x) sesuai kontrak IPC 2.2.0.
 
 Fitur:
   - Last Will & Testament (LWT) otomatis di moodin/presence (retained) ->
