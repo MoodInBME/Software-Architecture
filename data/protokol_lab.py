@@ -12,7 +12,7 @@ dikeluarkan dari training dan test. Sebuah window diberi label hanya bila seluru
 di dalam satu rentang berlabel; window yang melintasi batas fase dibuang, agar satu window
 tidak bercampur kondisi.
 
-Waktu dihitung dalam detik sejak awal fase pertama. Sinkronisasi jam Holter dan Jetson
+Waktu dihitung dalam detik sejak awal fase pertama. Sinkronisasi jam ECG PC-80B dan Jetson
 dilakukan sebelum fungsi ini dipanggil (lihat scripts/ecg/README.md).
 """
 

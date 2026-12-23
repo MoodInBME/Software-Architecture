@@ -1,6 +1,8 @@
-# ECG acuan Holter
+# ECG acuan PC-80B
 
-`scp_ke_csv.py` mengubah berkas SCP-ECG dari Holter menjadi CSV sinyal, CSV IBI, dan ringkasan JSON. Cara membaca berkas mengikuti skrip konversi dari Calon Dosen Pembimbing 1 (bimbingan 8 Des 2026). Salinan skrip asli disimpan di luar repo (`_pribadi_bukan_repo/holter_bu_nada/`) dan tidak dipublikasikan sebelum ada izin.
+Monitor ECG PC-80B (disebut juga Holter di skrip ini) adalah acuan ECG di laboratorium. Alat merekam sendiri pada 150 Hz dan menyimpan berkas di perangkatnya. Berkas lalu disalin dan disinkronkan dengan rekaman Jetson secara luring; tidak ada sambungan nirkabel antara keduanya.
+
+`scp_ke_csv.py` mengubah berkas SCP-ECG dari PC-80B menjadi CSV sinyal, CSV IBI, dan ringkasan JSON. Cara membaca berkas mengikuti skrip konversi dari Calon Dosen Pembimbing 1 (bimbingan 8 Des 2026). Salinan skrip asli disimpan di luar repo (`_pribadi_bukan_repo/holter_bu_nada/`) dan tidak dipublikasikan sebelum ada izin.
 
 ```
 python -m scripts.ecg.scp_ke_csv <berkas1.SCP> [<berkas2.SCP> ...] --kode P01 \

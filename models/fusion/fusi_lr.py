@@ -1,5 +1,8 @@
 """Fusi data primer: logistic regression biner sesi TSST (1) vs TSST plasebo (0).
 
+Status 17 Des 2026: digantikan naive Bayes di ``fusi_nb.py`` (ADR-19, naskah revisi 17).
+Modul ini disimpan sebagai pembanding dan sumber ``auroc``, ``gabung_kali``, dan lipatan LOSO.
+
 Keputusan bimbingan 8 Des 2026 (ADR-15 usulan, subbab 3.6 naskah revisi 12):
 
 * Model jalur stres dan jalur mood tetap ditraining terpisah pada data sekunder.

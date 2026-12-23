@@ -53,6 +53,7 @@ from layanan._umum import (
     mode_dari_env,
     tambah_argumen_broker,
 )
+from layanan.log_sesi import LogSesi, jarak_antar_frame
 from models.stc_rppg.constants import HR_BAND_HZ
 
 NAMA = "moodin-sw-inferensi"
@@ -276,8 +277,10 @@ class LayananInferensi:
         prediksi_va,
         setelan: SetelanInferensi | None = None,
         simulasi: bool = False,
+        log_sesi: LogSesi | None = None,
     ):
         self.p, self.prediksi_va, self.simulasi = penerbit, prediksi_va, simulasi
+        self.log_sesi = log_sesi
         self.s = setelan or SetelanInferensi()
         self.sesi: SesiUkur | None = None
         self._kunci = threading.Lock()
@@ -291,11 +294,24 @@ class LayananInferensi:
         except (ValueError, TypeError, KeyError, json.JSONDecodeError) as e:
             log(NAMA, f"perintah UI ditolak: {e}")
             return
+        batal = None
         with self._kunci:
             if c.command == "start_session":
-                self.sesi = SesiUkur(session_id=c.session_id)
+                batal, self.sesi = self.sesi, SesiUkur(session_id=c.session_id)
             elif c.command == "end_session":
-                self.sesi = None  # batal: data sesi dibuang tanpa hasil
+                batal, self.sesi = self.sesi, None  # batal: data sesi dibuang tanpa hasil
+        self._catat(c.session_id, "perintah", command=c.command)
+        if batal is not None:
+            self._catat(
+                batal.session_id,
+                "fase_ukur_batal",
+                n_frame=len(batal.t),
+                **jarak_antar_frame(batal.t),
+            )
+
+    def _catat(self, session_id: str, peristiwa: str, **data) -> None:
+        if self.log_sesi is not None:
+            self.log_sesi.catat(session_id, peristiwa, **data)
 
     @property
     def aktif(self) -> bool:
@@ -310,6 +326,7 @@ class LayananInferensi:
                 return None
             if sesi.mulai is None:
                 sesi.mulai = t
+                self._catat(sesi.session_id, "fase_ukur_mulai", t_frame_s=round(t, 6))
             sesi.tambah(t, lm68, rgb_pipi)
             if t - self._kualitas_terakhir >= 1.0:
                 self._kualitas_terakhir = t
@@ -324,11 +341,23 @@ class LayananInferensi:
             if t - sesi.mulai < self.s.durasi_s:
                 return None
             self.sesi = None
+        n_frame, jarak = len(sesi.t), jarak_antar_frame(sesi.t)
         hasil = sesi.selesai(self.prediksi_va, self.s, self.simulasi)
         self.p.terbit(
             topics.TOPIC_INFERENCE_RESULT, hasil.to_json(), topics.QOS_INFERENCE_RESULT
         )
         self.n_hasil += 1
+        self._catat(
+            sesi.session_id,
+            "fase_ukur_selesai",
+            t_frame_s=round(t, 6),
+            durasi_s=round(t - sesi.mulai, 3),
+            n_frame=n_frame,
+            hr_bpm=hasil.heart_rate_bpm,
+            quality_passed=hasil.quality_passed,
+            simulated=hasil.simulated,
+            **jarak,
+        )
         return hasil
 
 
@@ -393,9 +422,11 @@ def jalankan(args) -> dict:
         min_snr_db=args.min_snr_db,
         maks_gagal=args.maks_gagal,
     )
+    log_sesi = LogSesi(args.log_sesi)
+    log(NAMA, f"log waktu sesi di {log_sesi.folder}")
     if mode == "sim":
         prediksi = lambda x: np.tile([[0.4, -0.3]], (len(x), 1))  # noqa: E731
-        lay = LayananInferensi(p, prediksi, s, simulasi=True)
+        lay = LayananInferensi(p, prediksi, s, simulasi=True, log_sesi=log_sesi)
         sumber, kamera, pelacak = SumberWajahSimulasi(), None, None
     else:
         from layanan.gestur import FOURCC_WAJAH, KameraOpenCV, urai_kamera
@@ -405,7 +436,7 @@ def jalankan(args) -> dict:
             raise SystemExit(
                 "Mode nyata butuh --stgcn-onnx, --dlib-model, dan --yunet-model."
             )
-        lay = LayananInferensi(p, prediktor_onnx(args.stgcn_onnx), s)
+        lay = LayananInferensi(p, prediktor_onnx(args.stgcn_onnx), s, log_sesi=log_sesi)
         kamera = KameraOpenCV(urai_kamera(args.kamera), 640, 480, 30,
                               fourcc=FOURCC_WAJAH, wajib_fourcc=True)
         if kamera.format_nyata:
@@ -487,6 +518,10 @@ def main():
         "--mode-dokumentasi",
         action="store_true",
         help="pratinjau 68 landmark untuk tangkapan layar peneliti; butuh MOODIN_MODE_DOKUMENTASI=1",
+    )
+    ap.add_argument(
+        "--log-sesi",
+        help="folder log waktu sesi (bawaan MOODIN_LOG_SESI atau ~/moodin_runs/log_sesi)",
     )
     ap.add_argument("--min-wajah", type=float, default=0.8)
     ap.add_argument("--min-snr-db", type=float, default=-3.0)
