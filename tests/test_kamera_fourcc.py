@@ -138,6 +138,14 @@ def test_csi_lewat_gstreamer_tanpa_fourcc():
     assert cap.set_urut == [] and k.format_nyata is None
 
 
+def test_csi_meminta_mode_sensor_tanpa_potong():
+    cv = Cv2Palsu()
+    KameraOpenCV(SpesKamera("csi", 0), 640, 480, 30, cv2_mod=cv, platform="linux")
+    pipa = cv.dibuat[0].sumber
+    assert "width=1640,height=1232,framerate=30/1" in pipa
+    assert "format=BGRx,width=640,height=480" in pipa
+
+
 def test_inferensi_meminta_yuyv_wajib():
     import inspect
 

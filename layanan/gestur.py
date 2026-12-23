@@ -129,8 +129,11 @@ class KameraOpenCV:
         linux = (platform or sys.platform).startswith("linux")
         self.format_nyata: dict | None = None
         if spes.jenis == "csi":
+            # Mode IMX219 1640x1232@30 tidak dipotong (ISU-195); frame diskalakan di nvvidconv.
+            # shortcut: mode ini maksimal 30 FPS, ganti mode bila --fps di atas 30 dipakai.
             self.cap = cv2.VideoCapture(
-                pipa_csi(spes.indeks, lebar, tinggi, fps), cv2.CAP_GSTREAMER
+                pipa_csi(spes.indeks, 1640, 1232, fps, keluaran=(lebar, tinggi)),
+                cv2.CAP_GSTREAMER,
             )
         else:
             self.cap = (cv2.VideoCapture(spes.indeks, cv2.CAP_V4L2) if linux
